@@ -39,7 +39,7 @@ class SettingsPage extends ConsumerWidget {
             _Switch(label: 'Zprávy v Komens a na nástěnce', value: n.komens, onChanged: (v) => nc.set(komens: v)),
             _Switch(label: 'Suplování a změny v rozvrhu na dnes a zítra', value: n.changes, onChanged: (v) => nc.set(changes: v)),
             const SizedBox(height: 6),
-            Text('Classmate se Bakalářů ptá každých 10 minut, dokud běží (i schovaný v liště nebo na pozadí).', style: TextStyle(fontSize: 12.5, color: cm.c.muted)),
+            Text('Classmate se Bakalářů ptá každých 30 minut a ve škole navíc 2 minuty před každou přestávkou, dokud běží (i schovaný v liště nebo na pozadí). Dotazy jsou rozložené v čase, aby školní server nezahlcovaly.', style: TextStyle(fontSize: 12.5, color: cm.c.muted)),
             const SizedBox(height: 10),
             CmButton(label: 'Zkontrolovat teď', onPressed: () => ref.read(notifierProvider).check()),
           ]),

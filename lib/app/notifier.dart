@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -49,14 +50,56 @@ class _NotifyPrefs extends Notifier<NotifyPrefs> {
 /// Klíč změny v rozvrhu: den, hodina a druh (stejná změna se oznámí jen jednou).
 String changeKey(String date, Lesson l) => '$date|${l.hour}|${l.change?.kind.name}|${l.subject}';
 
+/// Začátky přestávek v daný den (minuty od půlnoci): konec každé hodiny kromě poslední.
+List<int> breakStarts(Timetable tt, String date) {
+  final weekday = DateTime.parse(date).weekday;
+  final ends = <int>{};
+  final hours = {for (final h in tt.hours) h.hour: h};
+  for (final l in tt.lessons.where((l) => l.day == weekday)) {
+    final m = _minutes(hours[l.hour]?.end);
+    if (m != null) ends.add(m);
+  }
+  final sorted = ends.toList()..sort();
+  if (sorted.isNotEmpty) sorted.removeLast(); // po poslední hodině už přestávka není
+  return sorted;
+}
+
+int? _minutes(String? hhmm) {
+  final p = (hhmm ?? '').split(':');
+  if (p.length != 2) return null;
+  final h = int.tryParse(p[0]), m = int.tryParse(p[1]);
+  return h == null || m == null ? null : h * 60 + m;
+}
+
+/// Kdy se Bakalářů zeptat příště: každých 30 minut, a ve škole navíc 2 minuty před začátkem každé přestávky
+/// (ať o přestávce přijde čerstvá známka nebo suplování). Náhodný posun o pár desítek sekund rozloží dotazy všech
+/// aplikací v čase, takže se školní server neptá všechno ve stejnou sekundu. Mezi automatickými kontrolami je vždy aspoň 5 minut.
+DateTime nextCheckAt(DateTime now, DateTime lastCheck, List<int> breaks, Random rnd) {
+  var next = lastCheck.add(Duration(minutes: 30, seconds: rnd.nextInt(90)));
+  final midnight = DateTime(now.year, now.month, now.day);
+  for (final b in breaks) {
+    final at = midnight.add(Duration(minutes: b - 2, seconds: rnd.nextInt(40)));
+    if (at.isAfter(now) && at.difference(lastCheck) >= const Duration(minutes: 5)) {
+      // přestávka má přednost; běžná kontrola těsně před ní (do 10 minut) se vynechá, ať se neptá dvakrát po sobě
+      if (at.isBefore(next.add(const Duration(minutes: 10)))) next = at;
+      break;
+    }
+  }
+  if (!next.isAfter(now)) next = now.add(Duration(seconds: 30 + rnd.nextInt(60)));
+  return next;
+}
+
 /// Oznámení o nových známkách, zprávách v Komens a změnách rozvrhu na dnes a zítra.
-/// Běží, když je aplikace spuštěná (i schovaná v liště / na pozadí): každých 10 minut se zeptá Bakalářů.
+/// Běží, když je aplikace spuštěná (i schovaná v liště / na pozadí). Kdy se ptá, určuje [nextCheckAt].
 class BakalariWatcher {
   BakalariWatcher(this.ref);
   final Ref ref;
   final _plugin = FlutterLocalNotificationsPlugin();
   Timer? _timer;
   bool _ready = false;
+  DateTime _last = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _running = false;
+  final _rnd = Random();
   int _id = 0;
 
   Future<void> start() async {
@@ -74,11 +117,34 @@ class BakalariWatcher {
     } catch (_) {
       _ready = false; // bez oznámení aplikace normálně funguje dál
     }
-    _timer = Timer.periodic(const Duration(minutes: 10), (_) => check());
-    Future.delayed(const Duration(seconds: 20), check);
+    // první kontrola chvíli po spuštění, pak podle rozvrhu
+    _timer = Timer(Duration(seconds: 20 + _rnd.nextInt(20)), _tick);
   }
 
   void dispose() => _timer?.cancel();
+
+  Future<void> _tick() async {
+    await check(manual: false);
+    await _scheduleNext();
+  }
+
+  Future<void> _scheduleNext() async {
+    _timer?.cancel();
+    var breaks = const <int>[];
+    try {
+      final today = todayIso();
+      // stačí uložený rozvrh (kontrola ho právě obnovila)
+      await for (final r in ref.read(bakalariRepoProvider).week(mondayOf(today))) {
+        if (r.data != null) {
+          breaks = breakStarts(r.data!, today);
+          break;
+        }
+      }
+    } catch (_) {}
+    final now = DateTime.now();
+    final at = nextCheckAt(now, _last, breaks, _rnd);
+    _timer = Timer(at.difference(now), _tick);
+  }
 
   Future<void> _show(String title, String body) async {
     if (!_ready) return;
@@ -97,10 +163,16 @@ class BakalariWatcher {
   void _save(String key, Set<String> s) => ref.read(sharedPrefsProvider).setStringList(key, s.toList());
 
   /// Jedna kontrola: stáhne čerstvá data (obnoví i offline kopii) a oznámí novinky.
-  Future<void> check() async {
+  /// Ruční kontrola (tlačítko) jde nejvýš jednou za minutu, aby se školní server nezahlcoval.
+  Future<void> check({bool manual = true}) async {
+    if (_running) return;
+    if (manual && DateTime.now().difference(_last) < const Duration(minutes: 1)) return;
+    _running = true;
+    _last = DateTime.now();
     try {
       await _check();
     } finally {
+      _running = false;
       ref.read(homeWidgetProvider).schedule(); // čerstvý rozvrh i do widgetu na ploše
     }
   }
