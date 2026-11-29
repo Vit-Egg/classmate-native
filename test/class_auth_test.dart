@@ -7,8 +7,14 @@ void main() {
   });
 
   test('adresa třídy: doplní https, ořízne cestu, odmítne http', () {
-    expect(ClassClient.normalizeUrl('classmate.cz'), 'https://classmate.cz');
-    expect(ClassClient.normalizeUrl('https://classmate.cz/dnes?x=1'), 'https://classmate.cz');
-    expect(() => ClassClient.normalizeUrl('http://classmate.cz'), throwsA(anything));
+    expect(ClassClient.normalizeUrl('trida.skola.cz'), 'https://trida.skola.cz');
+    expect(ClassClient.normalizeUrl('https://trida.skola.cz/dnes?x=1'), 'https://trida.skola.cz');
+    expect(() => ClassClient.normalizeUrl('http://trida.skola.cz'), throwsA(anything));
+  });
+
+  test('stará adresa třídy classmate.cz vede na app.classmate.cz', () {
+    expect(ClassClient.normalizeUrl('classmate.cz'), 'https://app.classmate.cz');
+    expect(ClassClient.normalizeUrl('https://www.classmate.cz/dnes'), 'https://app.classmate.cz');
+    expect(ClassClient.normalizeUrl('https://trida.skola.cz/'), 'https://trida.skola.cz');
   });
 }

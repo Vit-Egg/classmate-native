@@ -30,3 +30,6 @@ windows/flutter/ephemeral/
 
 # zabalené verze
 dist/
+
+# interní plán vývoje (jen lokálně)
+PLAN.md

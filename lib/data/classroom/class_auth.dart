@@ -43,6 +43,11 @@ class ClassClient {
 
   Future<void> load() async {
     baseUrl = await _storage.read(key: _kUrl);
+    // uložená stará adresa třídy → nová (přihlášení i tokeny platí dál, server je stejný)
+    if (baseUrl != null && moved(baseUrl!) != baseUrl) {
+      baseUrl = moved(baseUrl!);
+      await _storage.write(key: _kUrl, value: baseUrl);
+    }
     _refresh = await _storage.read(key: _kRefresh);
     _clientId = await _storage.read(key: _kClient);
     final u = await _storage.read(key: _kUser);
@@ -60,8 +65,14 @@ class ClassClient {
     final u = Uri.tryParse(s);
     if (u == null || u.host.isEmpty) throw ClassError('Neplatná adresa.');
     if (u.scheme != 'https' && u.host != 'localhost' && u.host != '127.0.0.1') throw ClassError('Adresa musí začínat https://.');
-    return u.origin;
+    return moved(u.origin);
   }
+
+  /// Classmate třídy, který se přestěhoval: na classmate.cz je od 29. 11. 2026 veřejná stránka projektu, třída je na app.classmate.cz.
+  static String moved(String origin) => switch (origin) {
+        'https://classmate.cz' || 'https://www.classmate.cz' => 'https://app.classmate.cz',
+        _ => origin,
+      };
 
   static String _rand(int bytes) {
     final r = Random.secure();

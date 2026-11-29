@@ -1,6 +1,8 @@
 # Classmate nativní
 
-Nativní **Classmate pro Windows (.exe) a Android (.apk)** ve Flutteru. Vypadá jako starý Classmate, napojuje se přímo na Bakaláře a Strava.cz a volitelně na server třídního Classmate. Plán: [PLAN.md](PLAN.md).
+Nativní **Classmate pro Windows (.exe) a Android (.apk)** ve Flutteru. Vypadá jako původní Classmate, napojuje se přímo na Bakaláře a Strava.cz a volitelně na [Classmate třídy](https://github.com/Vit-Egg/classmate).
+
+**Stažení:** [classmate.cz](https://classmate.cz) · **Licence:** open source, [MIT](LICENSE) · Přehled všech verzí: [Vit-Egg/classmate.cz](https://github.com/Vit-Egg/classmate.cz)
 
 ## Instalace
 
@@ -51,3 +53,13 @@ Písma Bricolage Grotesque a Instrument Sans jsou v `assets/fonts` (licence SIL 
 | `lib/features/` | stránky |
 | `lib/data/` | nastavení, později Bakaláři, Strava, třída, databáze |
 | `tool/` | generátory z webu |
+
+## Přispívání
+
+Chyby a nápady hlas přes [Issues](https://github.com/Vit-Egg/classmate-native/issues), úpravy posílej jako pull request. Před odesláním spusť `flutter analyze` a `flutter test`.
+
+Vydání sestavují skripty `tool/package_windows.ps1` a `tool/package_android.ps1` (do složky `dist/`). Android balíčky se podepisují vlastním klíčem, který v repozitáři není (`android/key.properties`); bez něj se sestaví s ladicím podpisem.
+
+## Licence
+
+Open source pod licencí [MIT](LICENSE). Vzhled a texty vycházejí z původního Classmate, který vytvořil **Šimon Plojhar** ([plojharsim.cz](https://plojharsim.cz)). Classmate není oficiální aplikací žádné školy ani firmy; napojení na Bakaláře a Strava.cz používá neoficiální rozhraní jejich mobilních aplikací.
