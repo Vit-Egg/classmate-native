@@ -54,4 +54,19 @@ void main() {
     final next = nextCheckAt(now, now, breaks, rnd);
     expect(next.difference(now).inMinutes, inInclusiveRange(30, 31));
   });
+
+  test('zvolený interval 5, 10 a 15 minut', () {
+    final now = DateTime(2026, 11, 30, 15, 0);
+    for (final m in [5, 10, 15]) {
+      final next = nextCheckAt(now, now, breaks, rnd, interval: m);
+      expect(next.difference(now).inSeconds, inInclusiveRange(m * 60, m * 60 + 90));
+    }
+  });
+
+  test('s intervalem 10 minut se ve škole stejně počká na kontrolu před přestávkou', () {
+    final now = DateTime(2026, 11, 30, 8, 35);
+    final next = nextCheckAt(now, now, breaks, rnd, interval: 10);
+    expect(next.hour, 8);
+    expect(next.minute, 43);
+  });
 }

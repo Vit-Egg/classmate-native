@@ -15,11 +15,19 @@ import 'home_widget.dart';
 
 /// Co se oznamuje (lze vypnout v Nastavení).
 class NotifyPrefs {
-  const NotifyPrefs({this.marks = true, this.komens = true, this.changes = true});
+  const NotifyPrefs({this.marks = true, this.komens = true, this.changes = true, this.interval = 30, this.beforeBreaks = true});
   final bool marks;
   final bool komens;
   final bool changes;
+
+  /// jak často se ptát Bakalářů (minuty): 5, 10, 15 nebo 30
+  final int interval;
+
+  /// ve škole navíc 2 minuty před každou přestávkou
+  final bool beforeBreaks;
 }
+
+const checkIntervals = [5, 10, 15, 30];
 
 final notifyPrefsProvider = NotifierProvider<_NotifyPrefs, NotifyPrefs>(_NotifyPrefs.new);
 
@@ -29,14 +37,31 @@ class _NotifyPrefs extends Notifier<NotifyPrefs> {
   @override
   NotifyPrefs build() {
     final p = ref.read(sharedPrefsProvider);
-    return NotifyPrefs(marks: p.getBool('notify_marks') ?? true, komens: p.getBool('notify_komens') ?? true, changes: p.getBool('notify_changes') ?? true);
+    final iv = p.getInt('notify_interval') ?? 30;
+    return NotifyPrefs(
+      marks: p.getBool('notify_marks') ?? true,
+      komens: p.getBool('notify_komens') ?? true,
+      changes: p.getBool('notify_changes') ?? true,
+      interval: checkIntervals.contains(iv) ? iv : 30,
+      beforeBreaks: p.getBool('notify_breaks') ?? true,
+    );
   }
 
-  void set({bool? marks, bool? komens, bool? changes}) {
+  void set({bool? marks, bool? komens, bool? changes, int? interval, bool? beforeBreaks}) {
     if (marks != null) _p.setBool('notify_marks', marks);
     if (komens != null) _p.setBool('notify_komens', komens);
     if (changes != null) _p.setBool('notify_changes', changes);
-    state = NotifyPrefs(marks: marks ?? state.marks, komens: komens ?? state.komens, changes: changes ?? state.changes);
+    if (interval != null) _p.setInt('notify_interval', interval);
+    if (beforeBreaks != null) _p.setBool('notify_breaks', beforeBreaks);
+    state = NotifyPrefs(
+      marks: marks ?? state.marks,
+      komens: komens ?? state.komens,
+      changes: changes ?? state.changes,
+      interval: interval ?? state.interval,
+      beforeBreaks: beforeBreaks ?? state.beforeBreaks,
+    );
+    // nový interval platí hned (další kontrola se přeplánuje)
+    if (interval != null || beforeBreaks != null) ref.read(notifierProvider).reschedule();
   }
 }
 
@@ -71,17 +96,17 @@ int? _minutes(String? hhmm) {
   return h == null || m == null ? null : h * 60 + m;
 }
 
-/// Kdy se Bakalářů zeptat příště: každých 30 minut, a ve škole navíc 2 minuty před začátkem každé přestávky
+/// Kdy se Bakalářů zeptat příště: každých [interval] minut (výchozí 30), a ve škole navíc 2 minuty před začátkem každé přestávky
 /// (ať o přestávce přijde čerstvá známka nebo suplování). Náhodný posun o pár desítek sekund rozloží dotazy všech
 /// aplikací v čase, takže se školní server neptá všechno ve stejnou sekundu. Mezi automatickými kontrolami je vždy aspoň 5 minut.
-DateTime nextCheckAt(DateTime now, DateTime lastCheck, List<int> breaks, Random rnd) {
-  var next = lastCheck.add(Duration(minutes: 30, seconds: rnd.nextInt(90)));
+DateTime nextCheckAt(DateTime now, DateTime lastCheck, List<int> breaks, Random rnd, {int interval = 30}) {
+  var next = lastCheck.add(Duration(minutes: interval, seconds: rnd.nextInt(interval >= 15 ? 90 : 40)));
   final midnight = DateTime(now.year, now.month, now.day);
   for (final b in breaks) {
     final at = midnight.add(Duration(minutes: b - 2, seconds: rnd.nextInt(40)));
     if (at.isAfter(now) && at.difference(lastCheck) >= const Duration(minutes: 5)) {
-      // přestávka má přednost; běžná kontrola těsně před ní (do 10 minut) se vynechá, ať se neptá dvakrát po sobě
-      if (at.isBefore(next.add(const Duration(minutes: 10)))) next = at;
+      // přestávka má přednost; běžná kontrola těsně před ní se vynechá, ať se neptá dvakrát po sobě
+      if (at.isBefore(next.add(Duration(minutes: min(10, interval ~/ 2))))) next = at;
       break;
     }
   }
@@ -141,9 +166,16 @@ class BakalariWatcher {
         }
       }
     } catch (_) {}
+    final p = ref.read(notifyPrefsProvider);
     final now = DateTime.now();
-    final at = nextCheckAt(now, _last, breaks, _rnd);
+    final at = nextCheckAt(now, _last, p.beforeBreaks ? breaks : const [], _rnd, interval: p.interval);
     _timer = Timer(at.difference(now), _tick);
+  }
+
+  /// Po změně intervalu v Nastavení (když zrovna neběží kontrola).
+  void reschedule() {
+    if (_timer == null || _running) return;
+    _scheduleNext();
   }
 
   Future<void> _show(String title, String body) async {
