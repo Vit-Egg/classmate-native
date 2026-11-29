@@ -43,7 +43,21 @@ class SettingsPage extends ConsumerWidget {
             const SizedBox(height: 10),
             CmSeg<int>(value: n.interval, options: {for (final m in checkIntervals) m: '$m min'}, onChanged: (v) => nc.set(interval: v)),
             const SizedBox(height: 6),
-            _Switch(label: 'Ve škole navíc 2 minuty před každou přestávkou', value: n.beforeBreaks, onChanged: (v) => nc.set(beforeBreaks: v)),
+            InkWell(
+              onTap: () => nc.set(beforeBreaks: !n.beforeBreaks),
+              borderRadius: BorderRadius.circular(8),
+              child: Row(children: [
+                Checkbox(
+                  value: n.beforeBreaks,
+                  onChanged: (v) => nc.set(beforeBreaks: v ?? false),
+                  activeColor: cm.c.accent,
+                  checkColor: cm.c.accentInk,
+                  side: BorderSide(color: cm.c.borderStrong, width: 2),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+                ),
+                Expanded(child: Text('Ve škole navíc 2 minuty před každou přestávkou', style: TextStyle(color: cm.c.text))),
+              ]),
+            ),
             const SizedBox(height: 4),
             Text(
               'Classmate se ptá, dokud běží (i schovaný v liště nebo na pozadí). Dotazy jsou rozložené v čase, aby školní server nezahlcovaly. '
