@@ -1,7 +1,7 @@
 name: classmate
-description: "Classmate – nativní aplikace pro Windows a Android (vzhled starého Classmate, Bakaláři, volitelně třída)."
+description: "Classmate â€“ nativnĂ­ aplikace pro Windows a Android (vzhled starĂ©ho Classmate, BakalĂˇĹ™i, volitelnÄ› tĹ™Ă­da)."
 publish_to: "none"
-version: 2.0.2+102
+version: 2.0.3+103
 
 environment:
   sdk: ">=3.9.0 <4.0.0"
