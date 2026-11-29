@@ -60,6 +60,11 @@ Chyby a nápady hlas přes [Issues](https://github.com/Vit-Egg/classmate-native/
 
 Vydání sestavují skripty `tool/package_windows.ps1` a `tool/package_android.ps1` (do složky `dist/`). Android balíčky se podepisují vlastním klíčem, který v repozitáři není (`android/key.properties`); bez něj se sestaví s ladicím podpisem.
 
+## Upozornění, podmínky a soukromí
+
+Classmate je open source pod licencí MIT, bez jakýchkoli záruk: **používáš ho na vlastní nebezpečí**. Je to neoficiální projekt,
+není od školy, Bakalářů ani Strava.cz. Podmínky používání a ochranu osobních údajů najdeš v [PODMINKY.md](PODMINKY.md) a na [classmate.cz/podminky](https://classmate.cz/podminky).
+
 ## Licence
 
 Open source pod licencí [MIT](LICENSE). Vzhled a texty vycházejí z původního Classmate, který vytvořil **Šimon Plojhar** ([plojharsim.cz](https://plojharsim.cz)). Classmate není oficiální aplikací žádné školy ani firmy; napojení na Bakaláře a Strava.cz používá neoficiální rozhraní jejich mobilních aplikací.
