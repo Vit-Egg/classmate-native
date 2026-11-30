@@ -3,6 +3,9 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'router.dart';
+import 'search.dart';
+
 /// Celá obrazovka: F11 přepíná, Esc ji ukončí.
 /// Windows – vlastní kanál „classmate/window“ v runneru (okno bez rámečku přes celý monitor);
 /// Android – skryje systémové lišty (režim immersive), třeba s připojenou klávesnicí.
@@ -34,11 +37,22 @@ class AppKeys extends StatefulWidget {
   const AppKeys({super.key, required this.child});
   final Widget child;
 
+  static bool _searchOpen = false;
+
   /// Rozhodne o jedné klávese; true = obslouženo.
   static bool handle(KeyEvent e) {
     if (e is! KeyDownEvent) return false;
     if (e.logicalKey == LogicalKeyboardKey.f11) {
       Fullscreen.toggle();
+      return true;
+    }
+    // Ctrl+K: hledání odkudkoli (jen jednou naráz)
+    if (e.logicalKey == LogicalKeyboardKey.keyK && (HardwareKeyboard.instance.isControlPressed || HardwareKeyboard.instance.isMetaPressed)) {
+      final ctx = router.routerDelegate.navigatorKey.currentContext;
+      if (ctx != null && !_searchOpen) {
+        _searchOpen = true;
+        openSearch(ctx).whenComplete(() => _searchOpen = false);
+      }
       return true;
     }
     if (e.logicalKey == LogicalKeyboardKey.escape && Fullscreen.isOn) {

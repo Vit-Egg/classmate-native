@@ -580,7 +580,8 @@ class _LessonCard extends StatelessWidget {
       ])),
     );
     if (cancelled) card = _Dashed(radius: 16, color: cm.c.borderStrong, child: card);
-    if (isNow) card = Stack(clipBehavior: Clip.none, children: [Positioned.fill(child: card), const Positioned(top: 10, right: 10, child: _PulseDot())]);
+    // passthrough: velikost dává karta (v mřížce vyplní buňku, na telefonu podle obsahu)
+    if (isNow) card = Stack(clipBehavior: Clip.none, fit: StackFit.passthrough, children: [card, const Positioned(top: 10, right: 10, child: _PulseDot())]);
 
     // .lesson.self: translateY(-3px) scale(1.035); .hit: translateY(-2px); .dim: opacity 0.3
     final dy = fx == _Fx.self ? -3.0 : (fx == _Fx.hit ? -2.0 : 0.0);
@@ -722,21 +723,20 @@ class _NowLineStack extends StatelessWidget {
       decoration: BoxDecoration(color: cm.c.surface, borderRadius: BorderRadius.circular(6)),
       child: Text(t, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: cm.c.danger, fontFeatures: const [FontFeature.tabularFigures()])),
     );
-    final dot = Container(width: 8, height: 8, decoration: BoxDecoration(color: cm.c.danger, shape: BoxShape.circle));
-    return LayoutBuilder(builder: (context, c) {
-      return Stack(clipBehavior: Clip.none, children: [
-        Positioned.fill(child: child),
-        if (!vertical) ...[
-          Positioned(left: -4, right: -4, top: c.maxHeight * f - 1, height: 2, child: IgnorePointer(child: ColoredBox(color: cm.c.danger))),
-          Positioned(left: -7, top: c.maxHeight * f - 4, child: IgnorePointer(child: dot)),
-          Positioned(right: -2, top: c.maxHeight * f - 18, child: IgnorePointer(child: label)),
-        ] else ...[
-          Positioned(top: -4, bottom: -4, left: c.maxWidth * f - 1, width: 2, child: IgnorePointer(child: ColoredBox(color: cm.c.danger))),
-          Positioned(top: -7, left: c.maxWidth * f - 4, child: IgnorePointer(child: dot)),
-          Positioned(top: 2, left: c.maxWidth * f + 4, child: IgnorePointer(child: label)),
-        ],
-      ]);
-    });
+    // bez LayoutBuilderu: velikost určuje dítě (funguje i uvnitř IntrinsicHeight), čára a tečka se kreslí přes CustomPaint
+    final color = cm.c.danger;
+    return Stack(clipBehavior: Clip.none, children: [
+      child,
+      Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: _NowLinePainter(f, vertical, color)))),
+      Positioned.fill(
+        child: IgnorePointer(
+          child: Align(
+            alignment: vertical ? Alignment(f * 2 - 1, -1) : Alignment(1, f * 2 - 1),
+            child: Transform.translate(offset: vertical ? const Offset(26, 2) : const Offset(2, -12), child: label),
+          ),
+        ),
+      ),
+    ]);
   }
 }
 
@@ -821,4 +821,29 @@ class _Pressable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MouseRegion(cursor: SystemMouseCursors.click, child: GestureDetector(onTap: onTap, child: child));
+}
+
+/// Čára „teď“ s tečkou na začátku (přes celou šířku nebo výšku buňky).
+class _NowLinePainter extends CustomPainter {
+  _NowLinePainter(this.f, this.vertical, this.color);
+  final double f;
+  final bool vertical;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()..color = color;
+    if (vertical) {
+      final x = size.width * f;
+      canvas.drawRect(Rect.fromLTWH(x - 1, -4, 2, size.height + 8), p);
+      canvas.drawCircle(Offset(x, -3), 4, p);
+    } else {
+      final y = size.height * f;
+      canvas.drawRect(Rect.fromLTWH(-4, y - 1, size.width + 8, 2), p);
+      canvas.drawCircle(Offset(-3, y), 4, p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_NowLinePainter o) => o.f != f || o.vertical != vertical || o.color != color;
 }

@@ -8,6 +8,7 @@ import '../data/settings.dart';
 import '../theme/cm_icon.dart';
 import '../theme/cm_theme.dart';
 import 'nav.dart';
+import 'search.dart';
 import 'updater.dart';
 
 /// Rozložení jako .shell na webu: postranní menu 228 px, pod 860 px spodní lišta + panel „Více“.
@@ -217,7 +218,7 @@ class _SearchButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final cm = context.cm;
     return _Hover(
-      onTap: () {},
+      onTap: () => openSearch(context),
       radius: 12,
       border: (hover) => hover ? cm.c.borderStrong : cm.c.border,
       background: (_) => cm.c.surface,
@@ -410,6 +411,26 @@ class _MoreSheetState extends State<_MoreSheet> {
                 boxShadow: const [BoxShadow(color: Color(0x66000000), offset: Offset(0, 20), blurRadius: 50)],
               ),
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                if (view == null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: GestureDetector(
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        openSearch(widget.parent);
+                      },
+                      child: Container(
+                        height: 44,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        decoration: BoxDecoration(color: cm.c.surface2, borderRadius: BorderRadius.circular(14), border: Border.all(color: cm.c.border)),
+                        child: Row(children: [
+                          CmIcon(CmIcons.search, size: 16, color: cm.c.muted),
+                          const SizedBox(width: 10),
+                          Text('Hledat', style: TextStyle(fontSize: 15, color: cm.c.muted)),
+                        ]),
+                      ),
+                    ),
+                  ),
                 if (view != null)
                   GestureDetector(
                     onTap: () => setState(() => view = null),

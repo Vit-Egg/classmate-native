@@ -14,6 +14,7 @@ import '../features/rozvrh/rozvrh_page.dart';
 import '../features/znamky/znamky_page.dart';
 import '../features/stub_page.dart';
 import '../features/testy/testy_page.dart';
+import '../features/studium/studium_page.dart';
 import '../features/trida/class_pages.dart';
 import '../features/trofeje/trofeje_page.dart';
 import '../features/ukoly/ukoly_page.dart';
@@ -86,6 +87,7 @@ final router = GoRouter(
                 '/kalendar' => const KalendarPage(),
                 '/trofeje' => const TrofejePage(),
                 '/poznamky' => const PoznamkyPage(),
+                '/studium' => const StudiumPage(),
                 _ => StubPage(item: item),
               },
             ),
@@ -94,6 +96,11 @@ final router = GoRouter(
                 GoRoute(
                   path: ':id',
                   pageBuilder: (context, state) => _rise(state, NoteEditorPage(key: ValueKey(state.pathParameters['id']), id: state.pathParameters['id'] ?? '')),
+                ),
+              if (item.path == '/studium')
+                GoRoute(
+                  path: ':key',
+                  pageBuilder: (context, state) => _rise(state, StudySetPage(key: ValueKey(state.pathParameters['key']), testKey: state.pathParameters['key'] ?? '')),
                 ),
               if (item.path == '/predmety')
                 GoRoute(

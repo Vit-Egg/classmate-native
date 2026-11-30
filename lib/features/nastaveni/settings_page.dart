@@ -7,6 +7,7 @@ import '../../data/settings.dart';
 import '../../theme/cm_theme.dart';
 import '../../widgets/cm_widgets.dart';
 import '../obedy/obedy_page.dart' show StravaCard;
+import '../studium/study_key.dart';
 import '../trida/class_pages.dart' show ClassCard;
 import 'bakalari_card.dart';
 
@@ -27,6 +28,11 @@ class SettingsPage extends ConsumerWidget {
         const SizedBox(height: 32),
         const CmSectionHead('Obědy (Strava.cz)'),
         const StravaCard(),
+      ],
+      if (s.study) ...[
+        const SizedBox(height: 32),
+        const CmSectionHead('Studium s AI'),
+        const StudyKeyCard(),
       ],
       const SizedBox(height: 32),
       const CmSectionHead('Oznámení'),

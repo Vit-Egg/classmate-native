@@ -473,6 +473,15 @@ class _DayRuler extends StatefulWidget {
 class _DayRulerState extends State<_DayRuler> {
   int? hover;
 
+  /// bublina s hodinou se kreslí ve vrstvě nad celou stránkou (jinak ji překryje obsah pod časovou osou)
+  final _link = LayerLink();
+  final _pop = OverlayPortalController();
+
+  void _setHover(int? h) {
+    setState(() => hover = h);
+    h == null ? _pop.hide() : _pop.show();
+  }
+
   @override
   Widget build(BuildContext context) {
     final cm = context.cm;
@@ -513,10 +522,10 @@ class _DayRulerState extends State<_DayRuler> {
                     bottom: 0,
                     child: MouseRegion(
                       cursor: SystemMouseCursors.click,
-                      onEnter: (_) => setState(() => hover = s.hour),
-                      onExit: (_) => setState(() => hover = null),
+                      onEnter: (_) => _setHover(s.hour),
+                      onExit: (_) => _setHover(null),
                       child: GestureDetector(
-                        onTap: () => hover == s.hour ? GoRouter.of(context).go('/rozvrh') : setState(() => hover = s.hour),
+                        onTap: () => hover == s.hour ? GoRouter.of(context).go('/rozvrh') : _setHover(s.hour),
                         child: _Seg(s: s, now: now, hot: hover == s.hour),
                       ),
                     ),
@@ -530,12 +539,25 @@ class _DayRulerState extends State<_DayRuler> {
                     width: 3,
                     child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(color: cm.c.text, borderRadius: BorderRadius.circular(3)))),
                   ),
-                if (shown != null)
-                  Positioned(
-                    left: (((pct(shown.begin) + pct(shown.end)) / 2).clamp(0.18, 0.82) * w - 115).clamp(0.0, math.max(0.0, w - 230)),
-                    top: 24,
-                    child: IgnorePointer(child: _RulerPop(s: shown, state: status(shown))),
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: CompositedTransformTarget(
+                      link: _link,
+                      child: OverlayPortal(
+                        controller: _pop,
+                        overlayChildBuilder: (_) => shown == null
+                            ? const SizedBox.shrink()
+                            : CompositedTransformFollower(
+                                link: _link,
+                                showWhenUnlinked: false,
+                                offset: Offset((((pct(shown.begin) + pct(shown.end)) / 2).clamp(0.18, 0.82) * w - 115).clamp(0.0, math.max(0.0, w - 230)), 24),
+                                child: Align(alignment: Alignment.topLeft, child: IgnorePointer(child: _RulerPop(s: shown, state: status(shown)))),
+                              ),
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
                   ),
+                ),
               ]),
             ),
             const SizedBox(height: 10),

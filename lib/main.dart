@@ -14,6 +14,7 @@ import 'data/classroom/class_client.dart';
 import 'data/notes/notes_store.dart';
 import 'data/personal/personal_store.dart';
 import 'data/settings.dart';
+import 'data/study/study.dart';
 import 'data/sync/sync_controller.dart';
 import 'features/trofeje/trofeje_page.dart' show recordActiveDay;
 
@@ -22,13 +23,14 @@ Future<void> main() async {
   // všechno lokální se načte paralelně ještě před prvním snímkem (žádné probliknutí motivu ani prázdné stránky)
   final session = BakalariSession(BakalariClient());
   final classClient = ClassClient();
-  final (prefs, cache, _, personal, notes, _) = await (SharedPreferences.getInstance(), CacheStore.open(), session.load(), PersonalFile.open(), NotesFile.open(), classClient.load()).wait;
+  final (prefs, cache, _, personal, notes, _, study) = await (SharedPreferences.getInstance(), CacheStore.open(), session.load(), PersonalFile.open(), NotesFile.open(), classClient.load(), StudyFile.open()).wait;
   await prefs.setBool('classConnected', classClient.connected); // menu třídy jen při skutečném připojení
   recordActiveDay(prefs); // trofeje za pravidelnost
   final container = ProviderContainer(overrides: [
     sharedPrefsProvider.overrideWithValue(prefs),
     personalFileProvider.overrideWithValue(personal),
     notesFileProvider.overrideWithValue(notes),
+    studyFileProvider.overrideWithValue(study),
     classClientProvider.overrideWithValue(classClient),
     cacheStoreProvider.overrideWithValue(cache),
     bakalariSessionProvider.overrideWithValue(session),

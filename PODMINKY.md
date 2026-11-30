@@ -28,6 +28,8 @@ Plné znění: [classmate.cz/ochrana-osobnich-udaju](https://classmate.cz/ochran
 - Aplikace **nemá vlastní server**, neobsahuje analytiku, sledování, reklamy ani hlášení pádů.
 - Poznámky, úkoly, testy a události jsou v zařízení. Na server se dostanou jen při dobrovolném připojení ke Classmate třídy
   se zapnutou synchronizací; za server třídy odpovídá jeho provozovatel.
+- **Studium s AI (volitelně):** s vlastním klíčem ke Google Gemini se při vytváření studijní sady posílá do Googlu zadání testu
+  a tvoje poznámky k předmětu. Klíč i sady jsou uložené jen v zařízení.
 - Kontrola aktualizací se ptá GitHubu na nejnovější vydání (GitHub přitom vidí IP adresu).
 - Smazání: v Nastavení odpojit Bakaláře, Strava.cz nebo třídu; odinstalace smaže všechna data v zařízení.
 
