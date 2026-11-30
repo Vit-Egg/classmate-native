@@ -93,7 +93,7 @@ Future<(PersonalData, SyncReport)> syncPersonal(PersonalData local, SyncTranspor
     final r = t.remoteId == null ? null : rTasks.remove(t.remoteId);
     if (t.remoteId == null) {
       final sid = t.subject == null ? null : await subjectId(t.subject!);
-      final res = await api.post('/tasks', {'title': t.title, 'private': true, 'subject_id': ?sid, 'due_date': ?t.due, if (t.note.isNotEmpty) 'note': t.note});
+      final res = await api.post('/tasks', {'client_id': t.id, 'title': t.title, 'private': true, 'subject_id': ?sid, 'due_date': ?t.due, if (t.note.isNotEmpty) 'note': t.note});
       final id = _int((res as Map)['id'])!;
       if (t.done) await api.put('/tasks/$id/done', {'done': true});
       tasks.add(t.synced(remoteId: id));
@@ -102,7 +102,7 @@ Future<(PersonalData, SyncReport)> syncPersonal(PersonalData local, SyncTranspor
       if (gone.contains('task:${t.remoteId}')) continue;
       if (t.dirty) {
         // smazaná na serveru, ale v aplikaci mezitím změněná → vytvoří se znovu
-        final res = await api.post('/tasks', {'title': t.title, 'private': true, 'due_date': ?t.due, if (t.note.isNotEmpty) 'note': t.note});
+        final res = await api.post('/tasks', {'client_id': t.id, 'title': t.title, 'private': true, 'due_date': ?t.due, if (t.note.isNotEmpty) 'note': t.note});
         final id = _int((res as Map)['id'])!;
         if (t.done) await api.put('/tasks/$id/done', {'done': true});
         tasks.add(t.synced(remoteId: id));
@@ -157,7 +157,7 @@ Future<(PersonalData, SyncReport)> syncPersonal(PersonalData local, SyncTranspor
         tests.add(t);
         continue;
       }
-      final res = await api.post('/tests', {'subject_id': sid, 'date': t.date, if (t.topic.isNotEmpty) 'topic': t.topic, 'private': true, 'oral': t.oral, 'makeup': t.makeup, 'outside_lesson': true});
+      final res = await api.post('/tests', {'client_id': t.id, 'subject_id': sid, 'date': t.date, if (t.topic.isNotEmpty) 'topic': t.topic, 'private': true, 'oral': t.oral, 'makeup': t.makeup, 'outside_lesson': true});
       tests.add(t.synced(remoteId: _int((res as Map)['id'])));
       rep.pushed++;
     } else if (r == null) {
@@ -209,7 +209,7 @@ Future<(PersonalData, SyncReport)> syncPersonal(PersonalData local, SyncTranspor
         events.add(e);
         continue;
       }
-      final res = await api.post('/calendar/events', {...eventBody(e), 'private': true});
+      final res = await api.post('/calendar/events', {'client_id': e.id, ...eventBody(e), 'private': true});
       events.add(e.synced(remoteId: _int((res as Map)['id'])));
       rep.pushed++;
     } else if (r == null) {

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ffi' show Abi;
 import 'dart:io';
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,6 +15,21 @@ import 'version.g.dart';
 
 /// Odkud se berou nové verze: vydání (Releases) veřejného repozitáře aplikace.
 const releasesApi = 'https://api.github.com/repos/Vit-Egg/classmate-native/releases/latest';
+
+/// Stahovat se smí jen z vydání tohoto repozitáře na GitHubu (adresu přebíráme z metadat, tak ji musíme hlídat).
+bool trustedDownload(String url) {
+  final u = Uri.tryParse(url);
+  if (u == null || u.scheme != 'https' || u.userInfo.isNotEmpty) return false;
+  if (u.host == 'github.com') return u.path.startsWith('/Vit-Egg/classmate-native/releases/download/');
+  return false;
+}
+
+/// Kontrolní součet z metadat vydání ("sha256:…"), pokud ho GitHub uvádí.
+String? assetSha256(Map<String, dynamic> a) {
+  final d = '${a['digest'] ?? ''}'.toLowerCase();
+  final m = RegExp(r'^sha256:([0-9a-f]{64})$').firstMatch(d);
+  return m?.group(1);
+}
 
 /// 2.0.10 > 2.0.9 (porovnání po číslech, „v“ na začátku se ignoruje).
 bool isNewer(String remote, String local) {
@@ -39,12 +55,15 @@ String? pickAsset(List<String> names, {required bool android, required bool arm6
 }
 
 class UpdateInfo {
-  const UpdateInfo({required this.version, required this.url, required this.name, required this.notes, required this.size});
+  const UpdateInfo({required this.version, required this.url, required this.name, required this.notes, required this.size, this.sha256});
   final String version;
   final String url;
   final String name;
   final String notes;
   final int size;
+
+  /// SHA-256 souboru z metadat vydání (pokud je k dispozici); po stažení se musí shodovat.
+  final String? sha256;
 }
 
 class UpdateState {
@@ -90,7 +109,9 @@ class Updater extends Notifier<UpdateState> {
       final name = pickAsset([for (final a in assets) '${a['name']}'], android: Platform.isAndroid, arm64: Abi.current() == Abi.androidArm64);
       if (name == null) return null;
       final a = assets.firstWhere((a) => a['name'] == name);
-      final info = UpdateInfo(version: tag.replaceFirst('v', ''), url: '${a['browser_download_url']}', name: name, notes: '${j['body'] ?? ''}', size: (a['size'] as num?)?.toInt() ?? 0);
+      final url = '${a['browser_download_url']}';
+      if (!trustedDownload(url) || name.contains('/') || name.contains(r'\')) return null; // podezřelá adresa nebo název: nabídka se nezobrazí
+      final info = UpdateInfo(version: tag.replaceFirst('v', ''), url: url, name: name, notes: '${j['body'] ?? ''}', size: (a['size'] as num?)?.toInt() ?? 0, sha256: assetSha256(a));
       state = UpdateState(available: info, dismissed: state.dismissed);
       return info;
     } catch (_) {
@@ -113,7 +134,26 @@ class Updater extends Notifier<UpdateState> {
         final t = total > 0 ? total : u.size;
         if (t > 0) state = UpdateState(available: u, progress: got / t);
       });
+      final want = u.sha256;
+      if (want != null) {
+        final got = (await sha256.bind(File(path).openRead()).first).toString();
+        if (got != want) {
+          try {
+            File(path).deleteSync();
+          } catch (_) {}
+          throw 'stažený soubor neodpovídá kontrolnímu součtu z vydání';
+        }
+      }
       if (Platform.isWindows) {
+        // podepsaný instalátor musí mít platný podpis; nepodepsaný (zatím běžný stav) projde jen s kontrolním součtem výše
+        final sig = await Process.run('powershell', ['-NoProfile', '-NonInteractive', '-Command', r'(Get-AuthenticodeSignature -LiteralPath $env:CM_INSTALLER).Status'], environment: {'CM_INSTALLER': path});
+        final status = '${sig.stdout}'.trim();
+        if (status.isNotEmpty && status != 'Valid' && status != 'NotSigned') {
+          try {
+            File(path).deleteSync();
+          } catch (_) {}
+          throw 'podpis instalátoru není platný ($status)';
+        }
         await Process.start(path, ['/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS'], mode: ProcessStartMode.detached);
         exit(0);
       } else {

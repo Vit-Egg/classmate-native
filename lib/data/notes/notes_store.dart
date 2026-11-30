@@ -280,6 +280,13 @@ class NotesStore extends Notifier<List<PNote>> {
     if (n != null) update(n.copyWith(shared: v));
   }
 
+  /// Odpojí poznámky od serveru (jiný účet nebo server): zapomene propojení, ať se nic nepřepíše ani nesmaže cizímu účtu.
+  void detachFromServer() {
+    final p = ref.read(sharedPrefsProvider);
+    p.remove('notesPurged');
+    _set([for (final n in state) n.unlinked()]);
+  }
+
   /// Výsledek synchronizace poznámek: co uživatel mezitím změnil, zůstane (jen si vezme propojení se serverem).
   void applySync(List<PNote> before, List<PNote> after) => _set(mergeNotes(state, before, after));
 

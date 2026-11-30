@@ -49,11 +49,12 @@ class BakalariSession {
     final url = normalizeBaseUrl(rawUrl);
     final base = await client.resolveBaseUrl(url);
     final t = await client.login(base, username.trim(), password);
+    // nejdřív se ověří profil; dosavadní propojení zůstane platné, dokud se nové celé nepotvrdí
+    final me = normalizeUser((await client.get(base, t.accessToken, '/api/3/user') as Map).cast<String, dynamic>());
     _remember(t);
     await _storage.write(key: _kRefresh, value: t.refreshToken);
     await _storage.write(key: _kUrl, value: base);
     baseUrl = base;
-    final me = normalizeUser((await client.get(base, t.accessToken, '/api/3/user') as Map).cast<String, dynamic>());
     user = me;
     await _storage.write(key: _kUser, value: jsonEncode({'fullName': me.fullName, 'class': me.classAbbrev, 'school': me.schoolName, 'type': me.userType}));
     _authFails = 0;

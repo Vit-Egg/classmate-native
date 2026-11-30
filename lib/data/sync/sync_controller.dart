@@ -54,6 +54,7 @@ class PersonalSyncCtl extends Notifier<SyncState> {
   Timer? _periodic;
   bool _again = false;
   bool _applying = false; // změna od synchronizace samotné nespouští další kolo
+  bool _consent = false; // uživatel synchronizaci výslovně zapnul, takže se smí místní data přenést i na nový účet
 
   @override
   SyncState build() {
@@ -87,7 +88,10 @@ class PersonalSyncCtl extends Notifier<SyncState> {
   void setEnabled(bool v) {
     ref.read(sharedPrefsProvider).setBool('syncPersonal', v);
     state = state.copyWith(enabled: v, error: () => null);
-    if (v) schedule(delay: Duration.zero);
+    if (v) {
+      _consent = true;
+      schedule(delay: Duration.zero);
+    }
   }
 
   void schedule({Duration delay = const Duration(seconds: 3)}) {
@@ -96,9 +100,51 @@ class PersonalSyncCtl extends Notifier<SyncState> {
     _debounce = Timer(delay, run);
   }
 
+  /// Otisk připojeného účtu: adresa serveru + e-mail. Vazby na server (remoteId) platí jen pro tento účet.
+  String? _identity() {
+    final st = ref.read(classStatusProvider);
+    final email = st.user?.email.trim().toLowerCase() ?? '';
+    final url = st.url;
+    if (url == null || email.isEmpty) return null;
+    final u = Uri.tryParse(url);
+    final origin = u == null || u.host.isEmpty ? url.toLowerCase() : '${u.scheme.toLowerCase()}://${u.host.toLowerCase()}${u.hasPort ? ':${u.port}' : ''}';
+    return '$origin|$email';
+  }
+
+  /// Vrací true, když se smí synchronizovat. Po přechodu na jiný účet nebo server se místní data odpojí od původních vazeb
+  /// a synchronizace se vypne, dokud ji uživatel sám nezapne: soukromá data se tak nikdy sama neodešlou jinam.
+  Future<bool> _sameAccount(bool consent) async {
+    final id = _identity();
+    if (id == null) return false;
+    final prefs = ref.read(sharedPrefsProvider);
+    final bound = prefs.getString('syncIdentity');
+    if (bound == null) {
+      // stávající instalace: dosavadní vazby patří právě tomuto přihlášenému účtu
+      await prefs.setString('syncIdentity', id);
+      return true;
+    }
+    if (bound == id) return true;
+    ref.read(personalProvider.notifier).detachFromServer();
+    ref.read(notesProvider.notifier).detachFromServer();
+    await prefs.setString('syncIdentity', id);
+    if (consent) return true; // zapnuto výslovně: data se přenesou na nový účet jako nové položky
+    await prefs.setBool('syncPersonal', false);
+    state = state.copyWith(
+      enabled: false,
+      error: () => 'Připojil ses k jinému účtu nebo serveru. Synchronizace osobních dat je vypnutá, aby se tvoje místní úkoly a poznámky samy neodeslaly jinam. Zapni ji v Nastavení, pokud je tam chceš přenést.',
+    );
+    return false;
+  }
+
   Future<void> run() async {
     if (!_active || state.running) return;
     state = state.copyWith(running: true);
+    final consent = _consent;
+    _consent = false;
+    if (!await _sameAccount(consent)) {
+      state = state.copyWith(running: false);
+      return;
+    }
     final api = _ClassTransport(ref.read(classClientProvider));
     try {
       do {

@@ -49,6 +49,15 @@ android {
         }
     }
 
+    // vydání (release) podepsané ladicím klíčem by nešlo nainstalovat přes oficiální aplikaci: bez klíče se sestavení zastaví
+    // (jen výslovně: -PallowDebugSigning=true pro zkušební build)
+    gradle.taskGraph.whenReady {
+        val release = allTasks.any { it.name.contains("Release", ignoreCase = true) && (it.name.startsWith("assemble") || it.name.startsWith("bundle") || it.name.startsWith("package")) }
+        if (release && !keyFile.exists() && !project.hasProperty("allowDebugSigning")) {
+            throw GradleException("Chybí android/key.properties s podpisovým klíčem. Release se nesmí podepsat ladicím klíčem (zkušební build: -PallowDebugSigning=true).")
+        }
+    }
+
     buildTypes {
         release {
             signingConfig = if (keyFile.exists()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")

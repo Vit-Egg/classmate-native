@@ -66,6 +66,18 @@ String normalizeBaseUrl(String raw) {
   return '${url.origin}$path';
 }
 
+/// Stejná „registrovaná“ doména (poslední dvě jména, např. skola.cz): povolí poddomény téže školy, ne cizí web.
+bool _sameSite(String a, String b) {
+  String last2(String u) {
+    final p = (Uri.tryParse(u)?.host ?? '').toLowerCase().split('.');
+    return p.length <= 2 ? p.join('.') : p.sublist(p.length - 2).join('.');
+  }
+
+  return last2(a).isNotEmpty && last2(a) == last2(b);
+}
+
+bool _sameOrigin(String a, String b) => Uri.tryParse(a)?.origin == Uri.tryParse(b)?.origin;
+
 class BakalariClient {
   BakalariClient({Dio? dio})
       : _dio = dio ??
@@ -91,7 +103,15 @@ class BakalariClient {
 
   Future<bool> _hasApi(String base) async {
     try {
-      final r = await _dio.get<String>('$base/api', options: Options(receiveTimeout: const Duration(seconds: 8))).timeout(const Duration(seconds: 12));
+      var url = '$base/api';
+      var r = await _dio.get<String>(url, options: Options(followRedirects: false, receiveTimeout: const Duration(seconds: 8))).timeout(const Duration(seconds: 12));
+      // přesměrování jen v rámci téže školy (stejná doména)
+      for (var hop = 0; hop < 3 && (r.statusCode ?? 0) >= 300 && (r.statusCode ?? 0) < 400 && r.headers.value('location') != null; hop++) {
+        final next = Uri.parse(url).resolve(r.headers.value('location')!).toString();
+        if (!_sameSite(url, next)) return false;
+        url = next;
+        r = await _dio.get<String>(url, options: Options(followRedirects: false, receiveTimeout: const Duration(seconds: 8))).timeout(const Duration(seconds: 12));
+      }
       if (r.statusCode != 200) return false;
       final j = jsonDecode(r.data ?? '');
       return j is List && j.isNotEmpty && j.first is Map && (j.first as Map)['ApiVersion'] != null;
@@ -118,7 +138,8 @@ class BakalariClient {
           .get<String>('$origin/', options: Options(followRedirects: false, receiveTimeout: const Duration(seconds: 8)))
           .timeout(const Duration(seconds: 12));
       final loc = r.headers.value('location');
-      if (loc != null) cands.add(normalizeBaseUrl(Uri.parse(origin).resolve(loc).toString()));
+      // jiný web než škola (cizí doména) se automaticky nepřijme, jinak by přihlašovací údaje odešly jinam, než uživatel zadal
+      if (loc != null && _sameSite(origin, Uri.parse(origin).resolve(loc).toString())) cands.add(normalizeBaseUrl(Uri.parse(origin).resolve(loc).toString()));
     } catch (_) {}
     cands
       ..add(origin)
@@ -138,12 +159,31 @@ class BakalariClient {
     final root = await resolveBaseUrl(normalizeBaseUrl(base)).catchError((_) => base);
     await _slots.acquire();
     try {
-      final r = await _dio.request<T>(root + path, data: data, options: Options(method: method, headers: headers, responseType: type)).timeout(const Duration(seconds: 40));
+      // požadavky s heslem nebo tokenem se přesměrují jen v rámci téhož původu, na jiný server se nikdy neodešlou
+      var url = root + path;
+      var m = method;
+      var body = data;
+      var r = await _dio.request<T>(url, data: body, options: Options(method: m, headers: headers, responseType: type, followRedirects: false)).timeout(const Duration(seconds: 40));
+      for (var hop = 0; hop < 3 && (r.statusCode ?? 0) >= 300 && (r.statusCode ?? 0) < 400 && r.headers.value('location') != null; hop++) {
+        final next = Uri.parse(url).resolve(r.headers.value('location')!).toString();
+        if (!_sameOrigin(url, next)) {
+          throw BakalariError('Bakaláři školy přesměrovávají na jinou adresu. Zkontroluj adresu školy v nastavení.', BakalariErrorKind.config);
+        }
+        if (r.statusCode != 307 && r.statusCode != 308) {
+          m = 'GET';
+          body = null;
+        }
+        url = next;
+        r = await _dio.request<T>(url, data: body, options: Options(method: m, headers: headers, responseType: type, followRedirects: false)).timeout(const Duration(seconds: 40));
+      }
       _record((r.statusCode ?? 500) < 500);
       return r;
     } on TimeoutException {
       _record(false);
       throw BakalariError('Bakaláři školy neodpověděli včas. Zkus to znovu.', BakalariErrorKind.network);
+    } on BakalariError {
+      _record(true);
+      rethrow;
     } on DioException {
       _record(false);
       throw BakalariError('Bakaláři teď nejsou dostupné.', BakalariErrorKind.network);

@@ -140,20 +140,30 @@ class ClassClient {
         }
         final q = req.uri.queryParameters;
         if (q['state'] != state) {
-          err = 'Přihlášení se nepodařilo ověřit, zkus to znovu.';
-        } else if (q['error'] != null) {
+          // cizí nebo neplatný návrat: odmítne se a čeká se dál na ten správný (do časového limitu)
+          req.response
+            ..statusCode = 400
+            ..headers.contentType = ContentType.text
+            ..write('Neplatný požadavek.');
+          await req.response.close();
+          continue;
+        }
+        if (q['error'] != null) {
           err = q['error'] == 'access_denied' ? 'Přihlášení jsi v prohlížeči zamítl(a).' : 'Přihlášení se nepovedlo (${q['error']}).';
+        } else if (q['code'] == null || !RegExp(r'^[A-Za-z0-9._~-]{8,512}$').hasMatch(q['code']!)) {
+          err = 'Přihlášení se nepovedlo (server nevrátil platný kód).';
         } else {
           code = q['code'];
         }
         final ok = err == null;
+        final shown = (err ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
         req.response
           ..statusCode = 200
           ..headers.contentType = ContentType.html
           ..write('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Classmate</title>'
               '<body style="font-family:system-ui;background:#0f1013;color:#f1f2f4;display:grid;place-items:center;height:100vh;margin:0">'
               '<div style="text-align:center;padding:20px"><h1 style="font-size:28px">${ok ? 'Přihlášeno ✓' : 'Nepovedlo se'}</h1>'
-              '<p style="color:#8d939c">${ok ? 'Můžeš zavřít tuhle stránku a vrátit se do aplikace Classmate.' : err}</p></div>');
+              '<p style="color:#8d939c">${ok ? 'Můžeš zavřít tuhle stránku a vrátit se do aplikace Classmate.' : shown}</p></div>');
         await req.response.close();
         break;
       }

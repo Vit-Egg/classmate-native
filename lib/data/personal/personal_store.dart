@@ -62,6 +62,9 @@ class PTask {
 
   bool get dirty => remoteId == null || syncedAt == null || updatedAt > syncedAt!;
 
+  /// Bez propojení se serverem (po přechodu na jiný účet nebo server).
+  PTask unlinked() => PTask(id: id, title: title, subject: subject, due: due, note: note, done: done, doneAt: doneAt, createdAt: createdAt, updatedAt: updatedAt);
+
   PTask copyWith({String? title, String? Function()? subject, String? Function()? due, String? note, bool? done}) => PTask(
     id: id,
     title: title ?? this.title,
@@ -135,6 +138,9 @@ class PTest {
   final int? syncedAt;
 
   bool get dirty => remoteId == null || syncedAt == null || updatedAt > syncedAt!;
+
+  /// Bez propojení se serverem (po přechodu na jiný účet nebo server).
+  PTest unlinked() => PTest(id: id, subject: subject, date: date, topic: topic, oral: oral, makeup: makeup, createdAt: createdAt, updatedAt: updatedAt);
 
   PTest synced({int? remoteId, String? date, String? topic, bool? oral, bool? makeup, String? subject}) {
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -213,6 +219,9 @@ class PEvent {
   final int? syncedAt;
 
   bool get dirty => remoteId == null || syncedAt == null || updatedAt > syncedAt!;
+
+  /// Bez propojení se serverem (po přechodu na jiný účet nebo server).
+  PEvent unlinked() => PEvent(id: id, date: date, title: title, start: start, end: end, note: note, createdAt: createdAt, updatedAt: updatedAt);
 
   PEvent synced({int? remoteId, String? date, String? title, String? Function()? start, String? Function()? end, String? note}) {
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -330,12 +339,15 @@ final _rnd = Random.secure();
 String newId() => '${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}${_rnd.nextInt(1 << 32).toRadixString(36)}';
 
 class PersonalStore extends Notifier<PersonalData> {
+  Future<void> _pending = Future.value();
+
   @override
   PersonalData build() => ref.read(personalFileProvider).read();
 
   void _set(PersonalData d) {
     state = d;
-    ref.read(personalFileProvider).write(d);
+    // zápisy jdou za sebou (stejný dočasný soubor), aby se nepředbíhaly; chyba jednoho zápisu nezastaví další
+    _pending = _pending.then((_) => ref.read(personalFileProvider).write(d)).catchError((_) {});
   }
 
   int get _now => DateTime.now().millisecondsSinceEpoch;
@@ -394,6 +406,9 @@ class PersonalStore extends Notifier<PersonalData> {
 
   /// Výsledek synchronizace se zapíše do aktuálního stavu (viz [mergeSync]).
   void applySync(PersonalData before, PersonalData after) => _set(mergeSync(state, before, after));
+
+  /// Odpojí místní data od serveru (jiný účet nebo server): zapomene propojení a čekající smazání, ať se nic nesmaže ani nepřepíše cizímu účtu.
+  void detachFromServer() => _set(PersonalData(tasks: [for (final t in state.tasks) t.unlinked()], tests: [for (final t in state.tests) t.unlinked()], events: [for (final e in state.events) e.unlinked()]));
 }
 
 /// Výsledek synchronizace se zapíše do aktuálního stavu. Položku, kterou uživatel mezitím změnil, synchronizace nepřepíše

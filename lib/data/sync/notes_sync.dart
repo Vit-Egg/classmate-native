@@ -185,7 +185,7 @@ Future<(List<PNote>, List<String>, NotesReport)> syncNotes(List<PNote> local, Li
     var rev = n.rev ?? 0;
     var boardRev = n.boardRev ?? 0;
     if (rid == null) {
-      final res = (await api.post('/notes', {'title': n.title, 'subject_id': ?await subjectId(n.subject)})) as Map;
+      final res = (await api.post('/notes', {'client_id': n.id, 'title': n.title, 'subject_id': ?await subjectId(n.subject)})) as Map;
       rid = _int(res['id'])!;
       if (!res.containsKey('rev')) {
         try {

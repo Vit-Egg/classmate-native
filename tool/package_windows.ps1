@@ -20,6 +20,9 @@ if (-not $SkipBuild) {
 
 $release = Join-Path $root "build\windows\x64\runner\Release"
 if (-not (Test-Path "$release\classmate.exe")) { throw "Chybí $release\classmate.exe" }
+# s -SkipBuild se balí hotová binárka: její vnitřní verze musí odpovídat verzi z pubspec.yaml, jinak by se zabalil starý build
+$builtVersion = (Get-Item "$release\classmate.exe").VersionInfo.ProductVersion
+if ($builtVersion -notlike "$version*") { throw "classmate.exe má verzi '$builtVersion', ale pubspec.yaml má $version. Sestav znovu bez -SkipBuild." }
 
 New-Item -ItemType Directory -Force dist | Out-Null
 
