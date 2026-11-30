@@ -3,140 +3,173 @@ import 'package:flutter_math_fork/flutter_math.dart';
 
 import '../../theme/cm_theme.dart';
 
-/// Položka panelu: náhled vzorce a šablona LaTeXu. Znak „§“ označuje, kam se po vložení dá kurzor
-/// (označený text se do toho místa vloží).
-typedef MathItem = (String preview, String tpl);
+/// Položka nabídky: buď struktura s poli ([kind] a předvyplněná pole [init]), nebo text/znak [text].
+class MathItem {
+  const MathItem(this.tip, this.preview, {this.kind, this.init = const [], this.text});
+  final String tip;
 
-const mathCaret = '§';
+  /// náhled v nabídce (LaTeX)
+  final String preview;
+  final String? kind;
+  final List<String> init;
+  final String? text;
+}
 
-const mathGroups = <(String, List<MathItem>)>[
+final mathCategories = <(String, List<MathItem>)>[
   (
     'Základ',
     [
-      (r'\frac{a}{b}', r'\frac{§}{}'),
-      (r'x^{n}', r'^{§}'),
-      (r'x^{2}', r'^{2}§'),
-      (r'x^{3}', r'^{3}§'),
-      (r'x_{n}', r'_{§}'),
-      (r'\sqrt{x}', r'\sqrt{§}'),
-      (r'\sqrt[n]{x}', r'\sqrt[§]{}'),
-      (r'\sqrt[3]{x}', r'\sqrt[3]{§}'),
-      (r'(a)', r'\left(§\right)'),
-      (r'[a]', r'\left[§\right]'),
-      (r'|a|', r'\left|§\right|'),
-      (r'\overline{a}', r'\overline{§}'),
+      MathItem('Zlomek', r'\frac{a}{b}', kind: 'frac'),
+      MathItem('Mocnina', r'x^{n}', kind: 'pow'),
+      MathItem('Na druhou', r'x^{2}', kind: 'pow', init: ['2']),
+      MathItem('Na třetí', r'x^{3}', kind: 'pow', init: ['3']),
+      MathItem('Index', r'x_{n}', kind: 'sub'),
+      MathItem('Odmocnina', r'\sqrt{x}', kind: 'sqrt'),
+      MathItem('Třetí odmocnina', r'\sqrt[3]{x}', kind: 'root', init: ['3']),
+      MathItem('n-tá odmocnina', r'\sqrt[n]{x}', kind: 'root'),
+      MathItem('Závorky', r'(x)', kind: 'paren'),
+      MathItem('Hranaté závorky', r'[x]', kind: 'brack'),
+      MathItem('Absolutní hodnota', r'|x|', kind: 'abs'),
+      MathItem('Periodické číslo / pruh', r'\overline{x}', kind: 'over'),
     ],
   ),
   (
-    'Operace a porovnání',
+    'Operace',
     [
-      (r'\cdot', r'\cdot '),
-      (r'\times', r'\times '),
-      (r'\div', r'\div '),
-      (r'\pm', r'\pm '),
-      (r'\mp', r'\mp '),
-      (r'\neq', r'\neq '),
-      (r'\approx', r'\approx '),
-      (r'\leq', r'\leq '),
-      (r'\geq', r'\geq '),
-      (r'<', r'< '),
-      (r'>', r'> '),
-      (r'\infty', r'\infty '),
-      (r'\%', r'\% '),
-      (r'\circ', r'^{\circ}'),
+      MathItem('Krát (tečka)', r'\cdot', text: '·'),
+      MathItem('Krát', r'\times', text: '×'),
+      MathItem('Děleno', r'\div', text: '÷'),
+      MathItem('Plus minus', r'\pm', text: '±'),
+      MathItem('Minus plus', r'\mp', text: '∓'),
+      MathItem('Nerovná se', r'\neq', text: '≠'),
+      MathItem('Přibližně', r'\approx', text: '≈'),
+      MathItem('Menší nebo rovno', r'\leq', text: '≤'),
+      MathItem('Větší nebo rovno', r'\geq', text: '≥'),
+      MathItem('Nekonečno', r'\infty', text: '∞'),
+      MathItem('Procenta', r'\%', text: '%'),
+      MathItem('Stupně', r'^{\circ}', text: '°'),
     ],
   ),
   (
-    'Funkce a analýza',
+    'Funkce',
     [
-      (r'\sum_{i=1}^{n}', r'\sum_{i=1}^{§}'),
-      (r'\prod', r'\prod_{i=1}^{§}'),
-      (r'\int_{a}^{b}', r'\int_{§}^{}'),
-      (r'\lim_{x\to a}', r'\lim_{x \to §}'),
-      (r'\log_{a}', r'\log_{§}'),
-      (r'\ln', r'\ln '),
-      (r'\sin', r'\sin '),
-      (r'\cos', r'\cos '),
-      (r'\tan', r'\tan '),
-      (r'f(x)', r'f(§)'),
-      (r"f'(x)", r"f'(§)"),
-      (r'\frac{dy}{dx}', r'\frac{d§}{dx}'),
-      (r'\binom{n}{k}', r'\binom{§}{}'),
-      (r'n!', r'!'),
+      MathItem('Sinus', r'\sin', text: 'sin '),
+      MathItem('Kosinus', r'\cos', text: 'cos '),
+      MathItem('Tangens', r'\operatorname{tg}', text: 'tg '),
+      MathItem('Kotangens', r'\operatorname{cotg}', text: 'cotg '),
+      MathItem('Přirozený logaritmus', r'\ln', text: 'ln '),
+      MathItem('Logaritmus o základu', r'\log_{a}', kind: 'log'),
+      MathItem('Limita', r'\lim_{x\to a}', kind: 'lim', init: ['x→']),
+      MathItem('Součet', r'\sum_{i=1}^{n}', kind: 'sum', init: ['i=1', 'n']),
+      MathItem('Součin', r'\prod_{i=1}^{n}', kind: 'prod', init: ['i=1', 'n']),
+      MathItem('Integrál', r'\int_{a}^{b}', kind: 'int'),
+      MathItem('Kombinační číslo', r'\binom{n}{k}', kind: 'binom'),
+      MathItem('Faktoriál', r'n!', text: '!'),
     ],
   ),
   (
     'Řecká písmena',
     [
-      (r'\alpha', r'\alpha '),
-      (r'\beta', r'\beta '),
-      (r'\gamma', r'\gamma '),
-      (r'\delta', r'\delta '),
-      (r'\varepsilon', r'\varepsilon '),
-      (r'\theta', r'\theta '),
-      (r'\lambda', r'\lambda '),
-      (r'\mu', r'\mu '),
-      (r'\pi', r'\pi '),
-      (r'\rho', r'\rho '),
-      (r'\sigma', r'\sigma '),
-      (r'\varphi', r'\varphi '),
-      (r'\omega', r'\omega '),
-      (r'\Delta', r'\Delta '),
-      (r'\Sigma', r'\Sigma '),
-      (r'\Omega', r'\Omega '),
+      for (final g in [
+        ('alfa', r'\alpha', 'α'),
+        ('beta', r'\beta', 'β'),
+        ('gama', r'\gamma', 'γ'),
+        ('delta', r'\delta', 'δ'),
+        ('epsilon', r'\varepsilon', 'ε'),
+        ('théta', r'\theta', 'θ'),
+        ('lambda', r'\lambda', 'λ'),
+        ('mí', r'\mu', 'μ'),
+        ('pí', r'\pi', 'π'),
+        ('ró', r'\rho', 'ρ'),
+        ('sigma', r'\sigma', 'σ'),
+        ('fí', r'\varphi', 'φ'),
+        ('omega', r'\omega', 'ω'),
+        ('Delta', r'\Delta', 'Δ'),
+        ('Sigma', r'\Sigma', 'Σ'),
+        ('Omega', r'\Omega', 'Ω'),
+      ])
+        MathItem(g.$1, g.$2, text: g.$3),
     ],
   ),
   (
     'Množiny a logika',
     [
-      (r'\in', r'\in '),
-      (r'\notin', r'\notin '),
-      (r'\subset', r'\subset '),
-      (r'\cup', r'\cup '),
-      (r'\cap', r'\cap '),
-      (r'\emptyset', r'\emptyset '),
-      (r'\mathbb{R}', r'\mathbb{R}'),
-      (r'\mathbb{N}', r'\mathbb{N}'),
-      (r'\mathbb{Z}', r'\mathbb{Z}'),
-      (r'\mathbb{Q}', r'\mathbb{Q}'),
-      (r'\to', r'\to '),
-      (r'\Rightarrow', r'\Rightarrow '),
-      (r'\Leftrightarrow', r'\Leftrightarrow '),
-      (r'\forall', r'\forall '),
-      (r'\exists', r'\exists '),
+      MathItem('Patří do', r'\in', text: '∈'),
+      MathItem('Nepatří do', r'\notin', text: '∉'),
+      MathItem('Podmnožina', r'\subset', text: '⊂'),
+      MathItem('Sjednocení', r'\cup', text: '∪'),
+      MathItem('Průnik', r'\cap', text: '∩'),
+      MathItem('Prázdná množina', r'\emptyset', text: '∅'),
+      MathItem('Reálná čísla', r'\mathbb{R}', text: 'ℝ'),
+      MathItem('Přirozená čísla', r'\mathbb{N}', text: 'ℕ'),
+      MathItem('Celá čísla', r'\mathbb{Z}', text: 'ℤ'),
+      MathItem('Racionální čísla', r'\mathbb{Q}', text: 'ℚ'),
+      MathItem('Šipka', r'\to', text: '→'),
+      MathItem('Implikace', r'\Rightarrow', text: '⇒'),
+      MathItem('Ekvivalence', r'\Leftrightarrow', text: '⇔'),
+      MathItem('Pro všechna', r'\forall', text: '∀'),
+      MathItem('Existuje', r'\exists', text: '∃'),
     ],
   ),
   (
     'Geometrie',
     [
-      (r'\angle', r'\angle '),
-      (r'\perp', r'\perp '),
-      (r'\parallel', r'\parallel '),
-      (r'\triangle', r'\triangle '),
-      (r'\overrightarrow{AB}', r'\overrightarrow{§}'),
-      (r'\overline{AB}', r'\overline{§}'),
-      (r'\cong', r'\cong '),
-      (r'\sim', r'\sim '),
+      MathItem('Úhel', r'\angle', text: '∠'),
+      MathItem('Stupně', r'^{\circ}', text: '°'),
+      MathItem('Kolmice', r'\perp', text: '⊥'),
+      MathItem('Rovnoběžky', r'\parallel', text: '∥'),
+      MathItem('Trojúhelník', r'\triangle', text: '△'),
+      MathItem('Shodnost', r'\cong', text: '≅'),
+      MathItem('Podobnost', r'\sim', text: '∼'),
+      MathItem('Úsečka', r'\overline{AB}', kind: 'over', init: ['AB']),
+      MathItem('Vektor', r'\overrightarrow{AB}', kind: 'vec', init: ['AB']),
+      MathItem('Pí', r'\pi', text: 'π'),
+      MathItem('Odmocnina', r'\sqrt{x}', kind: 'sqrt'),
+      MathItem('Na druhou', r'x^{2}', kind: 'pow', init: ['2']),
     ],
   ),
 ];
 
-/// Panel matematického režimu: tlačítka s hotovými šablonami, nahoře náhled vzorce u kurzoru.
-class MathPanel extends StatelessWidget {
-  const MathPanel({super.key, required this.onInsert, required this.display, required this.onDisplay, required this.previewTex});
+/// Matematický režim: kategorie jako rozbalovací nabídky; klepnutím na položku se vloží do vzorce.
+class MathMenu extends StatefulWidget {
+  const MathMenu({super.key, required this.onPick, required this.onNew});
+  final ValueChanged<MathItem> onPick;
+  final VoidCallback onNew;
 
-  final void Function(String tpl) onInsert;
-  final bool display;
-  final ValueChanged<bool> onDisplay;
+  @override
+  State<MathMenu> createState() => _MathMenuState();
+}
 
-  /// vzorec, ve kterém je kurzor (nebo null)
-  final String? previewTex;
+class _MathMenuState extends State<MathMenu> {
+  String? open;
 
   @override
   Widget build(BuildContext context) {
     final cm = context.cm;
+    final cat = mathCategories.where((c) => c.$1 == open).firstOrNull;
+    Widget chip(String label, bool on, VoidCallback tap, {bool arrow = true}) => GestureDetector(
+      onTap: tap,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: on ? cm.c.accentSoft : cm.c.surface2,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: on ? cm.c.accent : cm.c.border),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: on ? cm.c.accent : cm.c.text)),
+              if (arrow) Icon(on ? Icons.expand_less : Icons.expand_more, size: 16, color: on ? cm.c.accent : cm.c.muted),
+            ],
+          ),
+        ),
+      ),
+    );
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: cm.c.surface.withValues(alpha: 0.92),
         borderRadius: BorderRadius.circular(16),
@@ -146,97 +179,73 @@ class MathPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
             children: [
-              Text('Matematika', style: TextStyle(fontFamily: fontDisplay, fontWeight: FontWeight.w800, fontSize: 15, color: cm.c.text)),
-              const SizedBox(width: 12),
-              GestureDetector(
-                onTap: () => onDisplay(!display),
-                child: MouseRegion(
-                  cursor: SystemMouseCursors.click,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(color: display ? cm.c.accentSoft : null, borderRadius: BorderRadius.circular(9), border: Border.all(color: cm.c.border)),
-                    child: Text('Na samostatný řádek', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: display ? cm.c.accent : cm.c.muted)),
-                  ),
-                ),
-              ),
+              chip('+ Nový vzorec', false, widget.onNew, arrow: false),
+              for (final c in mathCategories) chip(c.$1, open == c.$1, () => setState(() => open = open == c.$1 ? null : c.$1)),
             ],
           ),
-          const SizedBox(height: 6),
-          Text(
-            'Klepni na tlačítko a vloží se vzorec na místo kurzoru. Označený text se vloží do prvního pole. Ruční zápis: \$x^2\$.',
-            style: TextStyle(fontSize: 12.5, color: cm.c.muted, height: 1.4),
-          ),
-          if (previewTex != null) ...[
-            const SizedBox(height: 8),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(color: cm.c.surface2, borderRadius: BorderRadius.circular(10)),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Math.tex(
-                  previewTex!,
-                  mathStyle: MathStyle.display,
-                  textStyle: TextStyle(fontSize: 18, color: cm.c.text),
-                  onErrorFallback: (_) => Text(previewTex!, style: TextStyle(color: cm.c.muted, fontFamily: 'monospace')),
-                ),
-              ),
-            ),
-          ],
-          for (final g in mathGroups) ...[
+          if (cat != null) ...[
             const SizedBox(height: 10),
-            Text(g.$1, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 0.4, color: cm.c.muted)),
-            const SizedBox(height: 4),
             Wrap(
-              spacing: 4,
-              runSpacing: 4,
-              children: [for (final it in g.$2) _MathButton(item: it, onTap: () => onInsert(it.$2))],
+              spacing: 5,
+              runSpacing: 5,
+              children: [for (final it in cat.$2) _ItemButton(item: it, onTap: () => widget.onPick(it))],
             ),
           ],
+          const SizedBox(height: 8),
+          Text(
+            'Vzorec se vloží na místo kurzoru a do jeho polí (čitatel, jmenovatel, mocnina…) se rovnou píše. '
+            'Šipkami se mezi poli přesouváš. Při psaní ve vzorci: ^ = mocnina, _ = index, / = zlomek, Enter = konec vzorce.',
+            style: TextStyle(fontSize: 12, color: cm.c.muted, height: 1.4),
+          ),
         ],
       ),
     );
   }
 }
 
-class _MathButton extends StatefulWidget {
-  const _MathButton({required this.item, required this.onTap});
+class _ItemButton extends StatefulWidget {
+  const _ItemButton({required this.item, required this.onTap});
   final MathItem item;
   final VoidCallback onTap;
 
   @override
-  State<_MathButton> createState() => _MathButtonState();
+  State<_ItemButton> createState() => _ItemButtonState();
 }
 
-class _MathButtonState extends State<_MathButton> {
+class _ItemButtonState extends State<_ItemButton> {
   bool hover = false;
 
   @override
   Widget build(BuildContext context) {
     final cm = context.cm;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => hover = true),
-      onExit: (_) => setState(() => hover = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: Container(
-          constraints: const BoxConstraints(minWidth: 42, minHeight: 40),
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-          decoration: BoxDecoration(
-            color: hover ? cm.c.accentSoft : cm.c.surface2,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: cm.c.border),
-          ),
-          child: Center(
-            widthFactor: 1,
-            child: Math.tex(
-              widget.item.$1,
-              mathStyle: MathStyle.text,
-              textStyle: TextStyle(fontSize: 16, color: cm.c.text),
-              onErrorFallback: (_) => Text(widget.item.$1, style: TextStyle(fontSize: 12, color: cm.c.muted)),
+    return Tooltip(
+      message: widget.item.tip,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => hover = true),
+        onExit: (_) => setState(() => hover = false),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: Container(
+            constraints: const BoxConstraints(minWidth: 46, minHeight: 44),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: hover ? cm.c.accentSoft : cm.c.surface2,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: cm.c.border),
+            ),
+            child: Center(
+              widthFactor: 1,
+              child: Math.tex(
+                widget.item.preview,
+                mathStyle: MathStyle.text,
+                textStyle: TextStyle(fontSize: 17, color: cm.c.text),
+                onErrorFallback: (_) => Text(widget.item.tip, style: TextStyle(fontSize: 12, color: cm.c.muted)),
+              ),
             ),
           ),
         ),

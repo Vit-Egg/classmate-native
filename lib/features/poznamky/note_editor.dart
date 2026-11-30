@@ -18,6 +18,7 @@ import '../../theme/cm_theme.dart';
 import '../../widgets/cm_widgets.dart';
 import 'audio_widgets.dart';
 import 'board_editor.dart';
+import 'math_editor.dart';
 import 'math_panel.dart';
 import 'rich_controller.dart';
 
@@ -52,7 +53,11 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
 
   /// Matematický režim: panel se šablonami vzorců (zlomky, mocniny, odmocniny…)
   bool mathMode = false;
-  bool mathDisplay = false;
+
+  /// editor vzorce, ve kterém byl naposledy kurzor, a jestli byl kurzor naposledy ve vzorci, nebo v textu
+  MathFieldState? _activeMath;
+  bool _lastInMath = false;
+  final mathKeys = <String, GlobalKey<MathFieldState>>{};
 
   /// právě se nahrává zvuk
   bool recording = false;
@@ -98,17 +103,17 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
 
   RichController _ctrl(Block b) => ctrls.putIfAbsent(b.id, () {
     final c = RichController(runs: b.runs, baseStyle: (ctx) => _textStyle(ctx, b));
-    c.addListener(() {
-      _changed(b);
-      if (mathMode && mounted) setState(() {}); // živý náhled vzorce u kurzoru
-    });
+    c.addListener(() => _changed(b));
     return c;
   });
 
   FocusNode _focus(Block b) => focus.putIfAbsent(b.id, () {
     final f = FocusNode(onKeyEvent: (_, e) => _key(b, e));
     f.addListener(() {
-      if (f.hasFocus) _lastFocused = b.id;
+      if (f.hasFocus) {
+        _lastFocused = b.id;
+        _lastInMath = false;
+      }
       if (f.hasFocus && focused != b.id) setState(() => focused = b.id);
       if (!f.hasFocus && focused == b.id) setState(() => focused = null);
     });
@@ -496,46 +501,76 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     _insert(Block(BType.image, src: dest));
   }
 
-  /// Vloží šablonu vzorce do bloku s kurzorem (mimo vzorec ji obalí $…$ nebo $$…$$).
-  void _insertMath(String tpl) {
-    final b = _cur ?? blocks.where((x) => x.id == _lastFocused).firstOrNull ?? blocks.firstWhere((x) => hasText(x.type) && x.type != BType.code, orElse: () => blocks.first);
-    if (!hasText(b.type) || b.type == BType.code) return;
-    final c = _ctrl(b);
-    final text = c.text;
-    final sel = c.selection.isValid ? c.selection : TextSelection.collapsed(offset: text.length);
-    final picked = text.substring(sel.start.clamp(0, text.length), sel.end.clamp(0, text.length));
-    final marker = tpl.indexOf(mathCaret);
-    final body = tpl.replaceFirst(mathCaret, picked);
-    var caret = (marker < 0 ? body.length : marker + picked.length);
-    var insert = body;
-    final inside = mathRanges(text).any((m) {
-      final delim = text.startsWith(r'$$', m.start) ? 2 : 1;
-      return sel.start >= m.start + delim && sel.end <= m.end - delim;
-    });
-    if (!inside) {
-      final d = mathDisplay ? r'$$' : r'$';
-      insert = '$d$body$d';
-      caret += d.length;
+  /// Položka z matematické nabídky: vloží se do vzorce, ve kterém je kurzor; když je kurzor v textu,
+  /// vznikne na jeho místě nový vzorec (text za kurzorem se přesune pod něj). [it] == null = jen nový prázdný vzorec.
+  Future<void> _mathPick(MathItem? it) async {
+    var f = _lastInMath && it != null ? _activeMath : null;
+    if (f != null && (!f.mounted || !blocks.any((b) => mathKeys[b.id]?.currentState == f))) f = null;
+    if (f == null) {
+      final mb = _newMathBlock();
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      f = mathKeys[mb.id]?.currentState;
+      if (f == null) return;
     }
-    final start = sel.start.clamp(0, text.length);
-    final end = sel.end.clamp(0, text.length);
-    final out = text.replaceRange(start, end, insert);
-    c.value = TextEditingValue(text: out, selection: TextSelection.collapsed(offset: start + caret));
-    _scheduleSave();
-    setState(() {});
-    _focusBlock(b, at: start + caret);
+    if (it == null) {
+      f.focusEnd();
+    } else if (it.kind != null) {
+      f.insertStruct(it.kind!, it.init);
+    } else {
+      f.insertText(it.text ?? '');
+    }
+    _activeMath = f;
+    _lastInMath = true;
   }
 
-  /// Vzorec, ve kterém je právě kurzor (pro náhled v panelu).
-  String? _mathPreview() {
-    final b = _cur ?? blocks.where((x) => x.id == _lastFocused).firstOrNull;
-    final c = b == null ? null : ctrls[b.id];
-    if (c == null || !c.selection.isValid) return null;
-    final at = c.selection.start;
-    for (final m in mathRanges(c.text)) {
-      if (at >= m.start && at <= m.end && m.tex.isNotEmpty) return m.tex;
+  /// Nový vzorec na místě kurzoru v textu.
+  Block _newMathBlock() {
+    final mb = Block(BType.math, src: '');
+    final b = _cur ?? blocks.where((x) => x.id == _lastFocused && hasText(x.type)).firstOrNull;
+    _structural(() {
+      if (b == null || !blocks.contains(b)) {
+        blocks.add(mb);
+        blocks.add(Block(BType.paragraph));
+        return;
+      }
+      final i = blocks.indexOf(b);
+      final c = _ctrl(b);
+      final text = c.text;
+      final pos = c.selection.isValid ? c.selection.start.clamp(0, text.length) : text.length;
+      if (text.trim().isEmpty && b.type == BType.paragraph) {
+        // prázdný řádek se změní na vzorec
+        blocks[i] = mb;
+        ctrls.remove(b.id)?.dispose();
+      } else if (pos == 0) {
+        blocks.insert(i, mb);
+        return;
+      } else {
+        final after = c.slice(pos, text.length);
+        c.setRuns(c.slice(0, pos), caret: pos);
+        blocks.insert(i + 1, mb);
+        if (after.isNotEmpty) {
+          blocks.insert(i + 2, Block(isList(b.type) || b.type == BType.quote ? b.type : BType.paragraph, runs: after, indent: b.indent));
+          return;
+        }
+      }
+      final j = blocks.indexOf(mb);
+      if (j + 1 >= blocks.length || !hasText(blocks[j + 1].type)) blocks.insert(j + 1, Block(BType.paragraph));
+    });
+    return mb;
+  }
+
+  /// Enter ve vzorci: kurzor jde na řádek pod ním.
+  void _afterMath(Block b) {
+    final i = blocks.indexOf(b);
+    if (i < 0) return;
+    if (i + 1 < blocks.length && hasText(blocks[i + 1].type)) {
+      _focusBlock(blocks[i + 1], at: 0);
+    } else {
+      final p = Block(BType.paragraph);
+      _structural(() => blocks.insert(i + 1, p));
+      _focusBlock(p);
     }
-    return null;
   }
 
   void _audioDone(String file, Duration len) {
@@ -815,7 +850,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
         ],
         if (mathMode) ...[
           const SizedBox(height: 10),
-          MathPanel(onInsert: _insertMath, display: mathDisplay, onDisplay: (v) => setState(() => mathDisplay = v), previewTex: _mathPreview()),
+          MathMenu(onPick: _mathPick, onNew: () => _mathPick(null)),
         ],
         const SizedBox(height: 14),
         for (final b in blocks)
@@ -871,6 +906,26 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
             label: b.alt ?? '🎙 Nahrávka',
             onRemove: () => _structural(() => blocks.remove(b)),
           ),
+        );
+      case BType.math:
+        return MathField(
+          key: mathKeys.putIfAbsent(b.id, GlobalKey<MathFieldState>.new),
+          tex: b.src ?? '',
+          onChanged: (t) {
+            b.src = t;
+            _scheduleSave();
+          },
+          onFocus: (st) {
+            _activeMath = st;
+            _lastInMath = true;
+          },
+          onEnter: () => _afterMath(b),
+          onRemove: () {
+            final i = blocks.indexOf(b);
+            _structural(() => blocks.remove(b));
+            final prev = blocks.take(i).lastWhere((x) => hasText(x.type), orElse: () => blocks.first);
+            if (hasText(prev.type)) _focusBlock(prev);
+          },
         );
       case BType.table:
         return _TableEditor(block: b, onChanged: () => _scheduleSave(), onStructure: (fn) => _structural(fn), onRemove: () => _structural(() => blocks.remove(b)));

@@ -21,10 +21,13 @@ class Run {
   bool sameStyle(Run o) => o.href == href && o.marks.length == marks.length && o.marks.containsAll(marks);
 }
 
-enum BType { paragraph, heading, bullet, ordered, task, quote, code, rule, image, table, audio }
+enum BType { paragraph, heading, bullet, ordered, task, quote, code, rule, image, table, audio, math }
 
 bool isList(BType t) => t == BType.bullet || t == BType.ordered || t == BType.task;
-bool hasText(BType t) => t != BType.rule && t != BType.image && t != BType.table && t != BType.audio;
+bool hasText(BType t) => t != BType.rule && t != BType.image && t != BType.table && t != BType.audio && t != BType.math;
+
+/// Samostatný vzorec: odstavec, který je celý $$…$$ (web ho vykreslí KaTeXem).
+final _displayMath = RegExp(r'^\s*\$\$([\s\S]*?)\$\$\s*$');
 
 /// Nahrávka se v dokumentu ukládá jako odstavec s odkazem „cmaudio:soubor“ (web ho zobrazí jako obyčejný odkaz, nic se neztratí).
 const audioScheme = 'cmaudio:';
@@ -127,7 +130,13 @@ List<Block> blocksFromJson(dynamic doc) {
         if (runs.length == 1 && runs.first.marks.contains(Mk.link) && (runs.first.href ?? '').startsWith(audioScheme)) {
           out.add(Block(BType.audio, src: runs.first.href!.substring(audioScheme.length), alt: runs.first.text));
         } else {
-          out.add(Block(BType.paragraph, runs: runs));
+          final plain = runs.map((r) => r.text).join();
+          final m = _displayMath.firstMatch(plain);
+          if (m != null && !m.group(1)!.contains(r'$$') && runs.every((r) => !r.marks.contains(Mk.link))) {
+            out.add(Block(BType.math, src: m.group(1)!.trim()));
+          } else {
+            out.add(Block(BType.paragraph, runs: runs));
+          }
         }
       case 'heading':
         final lvl = (n['attrs'] is Map ? n['attrs']['level'] : 1) as num? ?? 1;
@@ -262,6 +271,8 @@ J docToJson(List<Block> blocks) {
         content.add({'type': 'horizontalRule'});
       case BType.image:
         content.add({'type': 'image', 'attrs': {'src': b.src, 'alt': b.alt, 'title': null}});
+      case BType.math:
+        content.add(_para([Run('\$\$${b.src ?? ''}\$\$')]));
       case BType.audio:
         content.add(_para([Run(b.alt ?? '🎙 Nahrávka', {Mk.link}, '$audioScheme${b.src ?? ''}')]));
       case BType.table:
@@ -294,6 +305,7 @@ String docText(List<Block> blocks) => blocks
     .map((b) => switch (b.type) {
           BType.table => b.cells.map((r) => r.join(' ')).join('\n'),
           BType.rule || BType.image || BType.audio => '',
+          BType.math => b.src ?? '',
           _ => b.text,
         })
     .where((s) => s.isNotEmpty)
