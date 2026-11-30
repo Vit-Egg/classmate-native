@@ -260,3 +260,83 @@ bool hitElement(Map<String, dynamic> e, double px, double py, double tol) {
   final k = sqrt(pow((px - cx) / rx, 2) + pow((py - cy) / ry, 2));
   return (k - 1).abs() * min(rx, ry) < tol;
 }
+
+/// Guma po oblasti: z čáry (tah, čára, šipka) se vymaže jen část uvnitř kruhu (cx, cy, r),
+/// zbytek zůstane jako samostatné kusy. Vrátí null, když se kruh prvku nedotkl; jinak seznam zbylých kusů (může být prázdný).
+List<Map<String, dynamic>>? eraseFromPolyline(Map<String, dynamic> e, double cx, double cy, double r) {
+  final pts = elementPoints(e);
+  if (pts.isEmpty) return null;
+  if (pts.length == 1) return (pts.first.$1 - cx).abs() < r && (pts.first.$2 - cy).abs() < r && sqrt(pow(pts.first.$1 - cx, 2) + pow(pts.first.$2 - cy, 2)) < r ? [] : null;
+  var touched = false;
+  for (var i = 1; i < pts.length && !touched; i++) {
+    touched = _segDist(cx, cy, pts[i - 1].$1, pts[i - 1].$2, pts[i].$1, pts[i].$2) < r;
+  }
+  if (!touched) return null;
+
+  // zhustí body kolem gumy, ať se řez dá udělat i uprostřed dlouhé úsečky
+  final dense = <(double, double)>[pts.first];
+  final step = max(r * 0.3, 0.5);
+  for (var i = 1; i < pts.length; i++) {
+    final a = pts[i - 1], b = pts[i];
+    if (_segDist(cx, cy, a.$1, a.$2, b.$1, b.$2) < r * 1.6) {
+      final len = sqrt(pow(b.$1 - a.$1, 2) + pow(b.$2 - a.$2, 2));
+      final n = min(300, (len / step).ceil());
+      for (var k = 1; k < n; k++) {
+        dense.add((a.$1 + (b.$1 - a.$1) * k / n, a.$2 + (b.$2 - a.$2) * k / n));
+      }
+    }
+    dense.add(b);
+  }
+  bool gone((double, double) p) => sqrt(pow(p.$1 - cx, 2) + pow(p.$2 - cy, 2)) < r;
+
+  final runs = <List<(double, double)>>[];
+  final runStart = <int>[];
+  List<(double, double)>? cur;
+  for (var i = 0; i < dense.length; i++) {
+    if (gone(dense[i])) {
+      cur = null;
+    } else {
+      if (cur == null) {
+        cur = [];
+        runs.add(cur);
+        runStart.add(i);
+      }
+      cur.add(dense[i]);
+    }
+  }
+  final type = e['type'];
+  final out = <Map<String, dynamic>>[];
+  for (var k = 0; k < runs.length; k++) {
+    final run = runs[k];
+    if (run.length < 2) continue;
+    final copy = _deepCopy(e);
+    final x0 = run.first.$1, y0 = run.first.$2;
+    final rel = [
+      for (final p in run) [p.$1 - x0, p.$2 - y0],
+    ];
+    final b = _bounds(rel);
+    copy
+      ..['id'] = _id()
+      ..['x'] = x0
+      ..['y'] = y0
+      ..['width'] = b.$3 - b.$1
+      ..['height'] = b.$4 - b.$2
+      ..['points'] = rel
+      ..['seed'] = _seed()
+      ..['versionNonce'] = _seed()
+      ..['version'] = ((e['version'] as num?)?.toInt() ?? 1) + 1
+      ..['updated'] = DateTime.now().millisecondsSinceEpoch;
+    if (type == 'freedraw') {
+      copy['pressures'] = <double>[];
+      copy['lastCommittedPoint'] = rel.last;
+    } else {
+      final first = runStart[k] == 0, last = runStart[k] + run.length == dense.length;
+      if (!first) copy['startArrowhead'] = null;
+      if (!last) copy['endArrowhead'] = null;
+      copy['startBinding'] = null;
+      copy['endBinding'] = null;
+    }
+    out.add(copy);
+  }
+  return out;
+}

@@ -21,10 +21,13 @@ class Run {
   bool sameStyle(Run o) => o.href == href && o.marks.length == marks.length && o.marks.containsAll(marks);
 }
 
-enum BType { paragraph, heading, bullet, ordered, task, quote, code, rule, image, table }
+enum BType { paragraph, heading, bullet, ordered, task, quote, code, rule, image, table, audio }
 
 bool isList(BType t) => t == BType.bullet || t == BType.ordered || t == BType.task;
-bool hasText(BType t) => t != BType.rule && t != BType.image && t != BType.table;
+bool hasText(BType t) => t != BType.rule && t != BType.image && t != BType.table && t != BType.audio;
+
+/// Nahrávka se v dokumentu ukládá jako odstavec s odkazem „cmaudio:soubor“ (web ho zobrazí jako obyčejný odkaz, nic se neztratí).
+const audioScheme = 'cmaudio:';
 
 final _rnd = Random();
 String _bid() => '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}${_rnd.nextInt(1 << 20).toRadixString(36)}';
@@ -120,7 +123,12 @@ List<Block> blocksFromJson(dynamic doc) {
   void walk(J n, {int indent = 0}) {
     switch (n['type']) {
       case 'paragraph':
-        out.add(Block(BType.paragraph, runs: _inline(n)));
+        final runs = _inline(n);
+        if (runs.length == 1 && runs.first.marks.contains(Mk.link) && (runs.first.href ?? '').startsWith(audioScheme)) {
+          out.add(Block(BType.audio, src: runs.first.href!.substring(audioScheme.length), alt: runs.first.text));
+        } else {
+          out.add(Block(BType.paragraph, runs: runs));
+        }
       case 'heading':
         final lvl = (n['attrs'] is Map ? n['attrs']['level'] : 1) as num? ?? 1;
         out.add(Block(BType.heading, runs: _inline(n), level: lvl.toInt().clamp(1, 3)));
@@ -254,6 +262,8 @@ J docToJson(List<Block> blocks) {
         content.add({'type': 'horizontalRule'});
       case BType.image:
         content.add({'type': 'image', 'attrs': {'src': b.src, 'alt': b.alt, 'title': null}});
+      case BType.audio:
+        content.add(_para([Run(b.alt ?? '🎙 Nahrávka', {Mk.link}, '$audioScheme${b.src ?? ''}')]));
       case BType.table:
         content.add({
           'type': 'table',
@@ -283,7 +293,7 @@ J docToJson(List<Block> blocks) {
 String docText(List<Block> blocks) => blocks
     .map((b) => switch (b.type) {
           BType.table => b.cells.map((r) => r.join(' ')).join('\n'),
-          BType.rule || BType.image => '',
+          BType.rule || BType.image || BType.audio => '',
           _ => b.text,
         })
     .where((s) => s.isNotEmpty)

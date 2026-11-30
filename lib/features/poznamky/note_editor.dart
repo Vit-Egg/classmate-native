@@ -16,7 +16,9 @@ import '../../data/notes/notes_store.dart';
 import '../../data/subjects.dart';
 import '../../theme/cm_theme.dart';
 import '../../widgets/cm_widgets.dart';
+import 'audio_widgets.dart';
 import 'board_editor.dart';
+import 'math_panel.dart';
 import 'rich_controller.dart';
 
 /// Nativní editor poznámky (NoteEditor.tsx): bloky s formátováním, Markdown zkratky, seznamy a úkoly,
@@ -47,6 +49,16 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
 
   /// Text, nebo tabule (kresby) – jako záložky na webu.
   bool boardMode = false;
+
+  /// Matematický režim: panel se šablonami vzorců (zlomky, mocniny, odmocniny…)
+  bool mathMode = false;
+  bool mathDisplay = false;
+
+  /// právě se nahrává zvuk
+  bool recording = false;
+
+  /// poslední blok, ve kterém byl kurzor (po klepnutí na panel pole ztratí fokus)
+  String? _lastFocused;
   String? _pendingBoard;
   final _boardSave = Debouncer(const Duration(milliseconds: 600));
 
@@ -86,13 +98,17 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
 
   RichController _ctrl(Block b) => ctrls.putIfAbsent(b.id, () {
     final c = RichController(runs: b.runs, baseStyle: (ctx) => _textStyle(ctx, b));
-    c.addListener(() => _changed(b));
+    c.addListener(() {
+      _changed(b);
+      if (mathMode && mounted) setState(() {}); // živý náhled vzorce u kurzoru
+    });
     return c;
   });
 
   FocusNode _focus(Block b) => focus.putIfAbsent(b.id, () {
     final f = FocusNode(onKeyEvent: (_, e) => _key(b, e));
     f.addListener(() {
+      if (f.hasFocus) _lastFocused = b.id;
       if (f.hasFocus && focused != b.id) setState(() => focused = b.id);
       if (!f.hasFocus && focused == b.id) setState(() => focused = null);
     });
@@ -480,6 +496,53 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     _insert(Block(BType.image, src: dest));
   }
 
+  /// Vloží šablonu vzorce do bloku s kurzorem (mimo vzorec ji obalí $…$ nebo $$…$$).
+  void _insertMath(String tpl) {
+    final b = _cur ?? blocks.where((x) => x.id == _lastFocused).firstOrNull ?? blocks.firstWhere((x) => hasText(x.type) && x.type != BType.code, orElse: () => blocks.first);
+    if (!hasText(b.type) || b.type == BType.code) return;
+    final c = _ctrl(b);
+    final text = c.text;
+    final sel = c.selection.isValid ? c.selection : TextSelection.collapsed(offset: text.length);
+    final picked = text.substring(sel.start.clamp(0, text.length), sel.end.clamp(0, text.length));
+    final marker = tpl.indexOf(mathCaret);
+    final body = tpl.replaceFirst(mathCaret, picked);
+    var caret = (marker < 0 ? body.length : marker + picked.length);
+    var insert = body;
+    final inside = mathRanges(text).any((m) {
+      final delim = text.startsWith(r'$$', m.start) ? 2 : 1;
+      return sel.start >= m.start + delim && sel.end <= m.end - delim;
+    });
+    if (!inside) {
+      final d = mathDisplay ? r'$$' : r'$';
+      insert = '$d$body$d';
+      caret += d.length;
+    }
+    final start = sel.start.clamp(0, text.length);
+    final end = sel.end.clamp(0, text.length);
+    final out = text.replaceRange(start, end, insert);
+    c.value = TextEditingValue(text: out, selection: TextSelection.collapsed(offset: start + caret));
+    _scheduleSave();
+    setState(() {});
+    _focusBlock(b, at: start + caret);
+  }
+
+  /// Vzorec, ve kterém je právě kurzor (pro náhled v panelu).
+  String? _mathPreview() {
+    final b = _cur ?? blocks.where((x) => x.id == _lastFocused).firstOrNull;
+    final c = b == null ? null : ctrls[b.id];
+    if (c == null || !c.selection.isValid) return null;
+    final at = c.selection.start;
+    for (final m in mathRanges(c.text)) {
+      if (at >= m.start && at <= m.end && m.tex.isNotEmpty) return m.tex;
+    }
+    return null;
+  }
+
+  void _audioDone(String file, Duration len) {
+    setState(() => recording = false);
+    _insert(Block(BType.audio, src: file, alt: '🎙 Nahrávka ${fmtDur(len)}'));
+  }
+
   Future<void> _link() async {
     final b = _cur;
     final c = b == null ? null : ctrls[b.id];
@@ -656,6 +719,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
             ),
           ),
           tb('🖼', 'Obrázek', _image),
+          tb('🎙', 'Nahrát zvuk', recording ? null : () => setState(() => recording = true), on: recording),
           sep(),
           tb('↶', 'Zpět (Ctrl+Z)', _undo),
           tb('↷', 'Znovu (Ctrl+Y)', _redo),
@@ -670,13 +734,15 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           child: Text('← Poznámky', style: TextStyle(fontSize: 13, color: cm.c.muted)),
         ),
         const SizedBox(width: 16),
-        CmSeg<bool>(
-          value: boardMode,
-          options: const {false: 'Text', true: 'Tabule'},
+        CmSeg<String>(
+          value: boardMode ? 'board' : (mathMode ? 'math' : 'text'),
+          options: const {'text': 'Text', 'math': 'Matematika', 'board': 'Tabule'},
           onChanged: (v) {
-            if (v == boardMode) return;
             _flush();
-            setState(() => boardMode = v);
+            setState(() {
+              boardMode = v == 'board';
+              mathMode = v == 'math';
+            });
           },
         ),
         const Spacer(),
@@ -743,6 +809,14 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
         ),
         const SizedBox(height: 16),
         toolbar,
+        if (recording) ...[
+          const SizedBox(height: 10),
+          RecorderBar(dir: ref.read(notesFileProvider).mediaDir(), onDone: _audioDone, onCancel: () => setState(() => recording = false)),
+        ],
+        if (mathMode) ...[
+          const SizedBox(height: 10),
+          MathPanel(onInsert: _insertMath, display: mathDisplay, onDisplay: (v) => setState(() => mathDisplay = v), previewTex: _mathPreview()),
+        ],
         const SizedBox(height: 14),
         for (final b in blocks)
           Padding(
@@ -787,6 +861,15 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(12),
             child: ConstrainedBox(constraints: const BoxConstraints(maxHeight: 520), child: img),
+          ),
+        );
+      case BType.audio:
+        return _Removable(
+          onRemove: () => _structural(() => blocks.remove(b)),
+          child: AudioTile(
+            file: File('${ref.read(notesFileProvider).mediaDir().path}${Platform.pathSeparator}${b.src ?? ''}'),
+            label: b.alt ?? '🎙 Nahrávka',
+            onRemove: () => _structural(() => blocks.remove(b)),
           ),
         );
       case BType.table:

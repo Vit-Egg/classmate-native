@@ -166,37 +166,75 @@ class Updater extends Notifier<UpdateState> {
   }
 }
 
-/// Lišta nahoře v aplikaci, když je k dispozici nová verze.
-class UpdateBar extends ConsumerWidget {
+/// Poznámky k vydání (Markdown z GitHubu) jako prostý text s odrážkami.
+String cleanNotes(String raw) {
+  final lines = <String>[];
+  for (var l in raw.replaceAll('\r', '').split('\n')) {
+    l = l.trimRight();
+    if (l.trim().isEmpty) {
+      if (lines.isNotEmpty && lines.last.isNotEmpty) lines.add('');
+      continue;
+    }
+    l = l.replaceFirst(RegExp(r'^\s*#{1,6}\s*'), '').replaceAll('**', '').replaceAll('`', '');
+    l = l.replaceFirst(RegExp(r'^\s*[-*]\s+'), '• ');
+    lines.add(l);
+  }
+  return lines.join('\n').trim();
+}
+
+/// Lišta nahoře v aplikaci, když je k dispozici nová verze (s tlačítkem Co je nového).
+class UpdateBar extends ConsumerStatefulWidget {
   const UpdateBar({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<UpdateBar> createState() => _UpdateBarState();
+}
+
+class _UpdateBarState extends ConsumerState<UpdateBar> {
+  bool _news = false;
+
+  @override
+  Widget build(BuildContext context) {
     final s = ref.watch(updaterProvider);
     final u = s.available;
     if (u == null || (s.dismissed && s.progress == null)) return const SizedBox.shrink();
     final cm = context.cm;
     final ctl = ref.read(updaterProvider.notifier);
+    final notes = cleanNotes(u.notes);
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 10, 12, 0),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(color: cm.c.accentSoft, borderRadius: BorderRadius.circular(14), border: Border.all(color: cm.c.accent.withValues(alpha: 0.35))),
-      child: Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            Text('Nová verze Classmate ${u.version}', style: TextStyle(fontWeight: FontWeight.w600, color: cm.c.text)),
-            if (s.progress != null)
-              Padding(padding: const EdgeInsets.only(top: 6), child: LinearProgressIndicator(value: s.progress, color: cm.c.accent, backgroundColor: cm.c.border))
-            else if (s.error != null)
-              Text(s.error!, style: TextStyle(fontSize: 12.5, color: cm.c.danger))
-            else
-              Text(Platform.isAndroid ? 'Stáhne se a Android se zeptá na instalaci.' : 'Stáhne se, nainstaluje a Classmate se znovu otevře.', style: TextStyle(fontSize: 12.5, color: cm.c.muted)),
-          ]),
-        ),
-        const SizedBox(width: 10),
-        if (s.progress == null) ...[
-          CmButton(label: 'Aktualizovat', primary: true, onPressed: ctl.install),
-          IconButton(onPressed: ctl.dismiss, icon: Icon(Icons.close, size: 18, color: cm.c.muted), tooltip: 'Teď ne'),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text('Nová verze Classmate ${u.version}', style: TextStyle(fontWeight: FontWeight.w600, color: cm.c.text)),
+              if (s.progress != null)
+                Padding(padding: const EdgeInsets.only(top: 6), child: LinearProgressIndicator(value: s.progress, color: cm.c.accent, backgroundColor: cm.c.border))
+              else if (s.error != null)
+                Text(s.error!, style: TextStyle(fontSize: 12.5, color: cm.c.danger))
+              else
+                Text(Platform.isAndroid ? 'Stáhne se a Android se zeptá na instalaci.' : 'Stáhne se, nainstaluje a Classmate se znovu otevře.', style: TextStyle(fontSize: 12.5, color: cm.c.muted)),
+            ]),
+          ),
+          const SizedBox(width: 10),
+          if (s.progress == null) ...[
+            if (notes.isNotEmpty) CmButton(label: _news ? 'Skrýt novinky' : 'Co je nového', onPressed: () => setState(() => _news = !_news)),
+            const SizedBox(width: 6),
+            CmButton(label: 'Aktualizovat', primary: true, onPressed: ctl.install),
+            IconButton(onPressed: ctl.dismiss, icon: Icon(Icons.close, size: 18, color: cm.c.muted), tooltip: 'Teď ne'),
+          ],
+        ]),
+        if (_news && notes.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            constraints: const BoxConstraints(maxHeight: 240),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: cm.c.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: cm.c.border)),
+            child: SingleChildScrollView(child: Text(notes, style: TextStyle(fontSize: 13.5, height: 1.5, color: cm.c.text))),
+          ),
         ],
       ]),
     );

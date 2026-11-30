@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'dart:math';
 
@@ -9,7 +10,7 @@ import '../../data/notes/board_scene.dart';
 import '../../theme/cm_theme.dart';
 
 /// Nástroje tabule.
-enum BTool { hand, pen, eraser, rectangle, ellipse, diamond, arrow, line, text }
+enum BTool { select, hand, pen, eraser, rectangle, ellipse, diamond, arrow, line, text }
 
 /// Barvy jako v nabídce Excalidraw (tah).
 const boardColors = ['#1e1e1e', '#e03131', '#2f9e44', '#1971c2', '#f08c00', '#9c36b5'];
@@ -67,13 +68,42 @@ class BoardEditorState extends State<BoardEditor> {
   Offset _focalStart = Offset.zero;
   bool _erased = false;
 
+  // výběr, přesun a změna velikosti
+  String? _selId;
+  String? _drag; // 'move' nebo 'resize'
+  int _corner = 0;
+  Map<String, dynamic>? _orig;
+  bool _dragged = false;
+  final _canvasFocus = FocusNode();
+
+  // živá úprava textu přímo na tabuli
+  String? _editId;
+  bool _editNew = false;
+  final _editCtl = TextEditingController();
+  final _editFocus = FocusNode();
+
+  // kurzor gumy (střed kruhu ve scéně)
+  (double, double)? _eraserAt;
+
+  double get _eraserR => (8 + width * 4) / zoom;
+
+  @override
+  void dispose() {
+    _canvasFocus.dispose();
+    _editFocus.dispose();
+    _editCtl.dispose();
+    super.dispose();
+  }
+
+  Map<String, dynamic>? get _sel => _selId == null ? null : page.live.where((e) => e['id'] == _selId).firstOrNull;
+
   BoardPage get page => pages[current];
 
   @override
   void didUpdateWidget(BoardEditor old) {
     super.didUpdateWidget(old);
     // nová verze zvenku (synchronizace) – jen když se tu zrovna nekreslí
-    if (widget.raw != old.raw && widget.raw != _lastEmitted && _stroke == null && _preview == null) {
+    if (widget.raw != old.raw && widget.raw != _lastEmitted && _stroke == null && _preview == null && _editId == null && _drag == null) {
       setState(() {
         pages = parseBoards(widget.raw);
         current = current.clamp(0, pages.length - 1);
@@ -125,13 +155,17 @@ class BoardEditorState extends State<BoardEditor> {
     }
     final s = _scene(d.localFocalPoint);
     _start = d.localFocalPoint;
+    if (_editId != null) _finishEdit();
     switch (tool) {
+      case BTool.select:
+        _selectStart(d.localFocalPoint, s);
       case BTool.pen:
         _snapshot();
         _stroke = [s];
       case BTool.eraser:
         _snapshot();
         _erased = false;
+        _eraserAt = s;
         _erase(s);
       case BTool.rectangle || BTool.ellipse || BTool.diamond || BTool.arrow || BTool.line:
         _snapshot();
@@ -161,10 +195,13 @@ class BoardEditorState extends State<BoardEditor> {
     }
     final s = _scene(d.localFocalPoint);
     switch (tool) {
+      case BTool.select:
+        _selectUpdate(s);
       case BTool.pen:
         final last = _stroke?.last;
         if (_stroke != null && (last == null || (last.$1 - s.$1).abs() + (last.$2 - s.$2).abs() > 0.8 / zoom)) setState(() => _stroke!.add(s));
       case BTool.eraser:
+        _eraserAt = s;
         _erase(s);
       case BTool.rectangle || BTool.ellipse || BTool.diamond:
         final a = _scene(_start!);
@@ -183,6 +220,17 @@ class BoardEditorState extends State<BoardEditor> {
       return;
     }
     var changed = false;
+    if (tool == BTool.select) {
+      final moved = _drag != null && _dragged;
+      if (_drag != null && !moved && _undo.isNotEmpty) _undo.removeLast();
+      setState(() {
+        _drag = null;
+        _orig = null;
+        _start = null;
+      });
+      if (moved) _emit();
+      return;
+    }
     if (tool == BTool.pen && _stroke != null) {
       final pts = _stroke!.length == 1 ? [_stroke!.first, (_stroke!.first.$1 + 0.5, _stroke!.first.$2 + 0.5)] : _stroke!;
       page.elements.add(newFreedraw(pts, color, width));
@@ -191,6 +239,8 @@ class BoardEditorState extends State<BoardEditor> {
       final (_, _, w, h) = elementRect(_preview!);
       if (w + h > 3) {
         page.elements.add(_preview!);
+        _selId = _preview!['id'] as String?; // po nakreslení se tvar rovnou vybere: jde přesunout i změnit velikost
+        tool = BTool.select;
         changed = true;
       }
     } else if (tool == BTool.eraser) {
@@ -213,29 +263,278 @@ class BoardEditorState extends State<BoardEditor> {
     _preview = null;
   }
 
+  /// Guma maže oblast (kruh), ne celou čáru: z tahu se vyřízne jen zasažený kus.
   void _erase((double, double) s) {
-    final tol = 8 / zoom;
-    var any = false;
+    final r = _eraserR;
+    final add = <Map<String, dynamic>>[];
+    final remove = <Map<String, dynamic>>[];
     for (final e in page.elements) {
       if (e['isDeleted'] == true || e['locked'] == true) continue;
-      if (hitElement(e, s.$1, s.$2, tol + (((e['strokeWidth'] as num?)?.toDouble() ?? 1) * 1.5))) {
-        e['isDeleted'] = true;
-        e['version'] = ((e['version'] as num?)?.toInt() ?? 1) + 1;
-        e['updated'] = DateTime.now().millisecondsSinceEpoch;
-        any = true;
+      final t = e['type'];
+      if (t == 'freedraw' || t == 'line' || t == 'arrow') {
+        final res = eraseFromPolyline(e, s.$1, s.$2, r);
+        if (res == null) continue;
+        remove.add(e);
+        add.addAll(res);
+      } else if (hitElement(e, s.$1, s.$2, r * 0.7)) {
+        remove.add(e); // tvary a texty nejdou řezat – zmizí celé
       }
     }
-    if (any) setState(() => _erased = true);
+    if (remove.isEmpty) {
+      setState(() {}); // jen přesun kurzoru gumy
+      return;
+    }
+    setState(() {
+      page.elements.removeWhere(remove.contains);
+      page.elements.addAll(add);
+      _erased = true;
+      if (remove.any((e) => e['id'] == _selId)) _selId = null;
+    });
   }
 
-  Future<void> _onTapUp(TapUpDetails d) async {
-    if (widget.readOnly || tool != BTool.text) return;
+  void _onTapUp(TapUpDetails d) {
+    if (widget.readOnly) return;
+    _canvasFocus.requestFocus();
     final s = _scene(d.localPosition);
-    final text = await _ask(context, 'Text na tabuli', '', multiline: true);
-    if (text == null || text.trim().isEmpty) return;
+    if (_editId != null) _finishEdit();
+    if (tool == BTool.text) {
+      final hit = _hitText(s);
+      if (hit != null) {
+        _beginEdit(hit, isNew: false);
+      } else {
+        _snapshot();
+        final e = newText(s.$1, s.$2 - 12, '', color, width == 1 ? 18 : (width == 2 ? 24 : 34));
+        page.elements.add(e);
+        _beginEdit(e, isNew: true);
+      }
+    } else if (tool == BTool.select) {
+      final hit = _hitAny(s);
+      if (hit != null && hit['id'] == _selId && hit['type'] == 'text') {
+        _beginEdit(hit, isNew: false); // druhé klepnutí na vybraný text = úprava
+      } else {
+        setState(() => _selId = hit?['id'] as String?);
+      }
+    }
+  }
+
+  Map<String, dynamic>? _hitText((double, double) s) {
+    for (final e in page.live.toList().reversed) {
+      if (e['type'] != 'text') continue;
+      final (x, y, w, h) = elementRect(e);
+      final t = 6 / zoom;
+      if (s.$1 >= x - t && s.$1 <= x + w + t && s.$2 >= y - t && s.$2 <= y + h + t) return e;
+    }
+    return null;
+  }
+
+  /// Nejvyšší prvek pod bodem (pro výběr).
+  Map<String, dynamic>? _hitAny((double, double) s) {
+    for (final e in page.live.toList().reversed) {
+      if (e['locked'] == true) continue;
+      final t = e['type'];
+      if (t == 'freedraw' || t == 'line' || t == 'arrow') {
+        if (hitElement(e, s.$1, s.$2, 8 / zoom + (((e['strokeWidth'] as num?)?.toDouble() ?? 1) * 1.5))) return e;
+      } else {
+        final (x, y, w, h) = elementRect(e);
+        final tol = 6 / zoom;
+        if (s.$1 >= x - tol && s.$1 <= x + w + tol && s.$2 >= y - tol && s.$2 <= y + h + tol) return e;
+      }
+    }
+    return null;
+  }
+
+  // ------------------------------------------------------------ výběr: přesun a změna velikosti
+
+  /// Rohy výběru na obrazovce: 0 vlevo nahoře, 1 vpravo nahoře, 2 vlevo dole, 3 vpravo dole.
+  List<Offset> _handles(Map<String, dynamic> e) {
+    Offset o(double sx, double sy) => Offset(sx * zoom + pan.dx, sy * zoom + pan.dy);
+    if (_isLinear(e)) {
+      final pts = elementPoints(e);
+      return [o(pts.first.$1, pts.first.$2), o(pts.last.$1, pts.last.$2)]; // čára a šipka: úchyty na koncích
+    }
+    final (x, y, w, h) = elementRect(e);
+    return [o(x, y), o(x + w, y), o(x, y + h), o(x + w, y + h)];
+  }
+
+  bool _isLinear(Map<String, dynamic> e) => (e['type'] == 'line' || e['type'] == 'arrow') && elementPoints(e).length >= 2;
+
+  void _selectStart(Offset screen, (double, double) s) {
+    final cur = _sel;
+    if (cur != null) {
+      final hs = _handles(cur);
+      for (var i = 0; i < hs.length; i++) {
+        if ((hs[i] - screen).distance < 18) {
+          _snapshot();
+          _drag = 'resize';
+          _corner = i;
+          _orig = jsonDecode(jsonEncode(cur)) as Map<String, dynamic>;
+          _dragged = false;
+          return;
+        }
+      }
+    }
+    final hit = _hitAny(s);
+    if (hit == null) {
+      // tah po prázdném místě posouvá pohled
+      setState(() => _selId = null);
+      _panning = true;
+      _panStart = pan;
+      _zoomStart = zoom;
+      _focalStart = screen;
+      return;
+    }
+    setState(() => _selId = hit['id'] as String?);
     _snapshot();
-    setState(() => page.elements.add(newText(s.$1, s.$2, text.trimRight(), color, width == 1 ? 16 : (width == 2 ? 20 : 28))));
+    _drag = 'move';
+    _orig = jsonDecode(jsonEncode(hit)) as Map<String, dynamic>;
+    _dragged = false;
+  }
+
+  void _selectUpdate((double, double) s) {
+    final e = _sel, o = _orig;
+    if (e == null || o == null || _drag == null) return;
+    final a = _scene(_start!);
+    _dragged = true;
+    setState(() {
+      if (_drag == 'move') {
+        e['x'] = (o['x'] as num).toDouble() + s.$1 - a.$1;
+        e['y'] = (o['y'] as num).toDouble() + s.$2 - a.$2;
+      } else {
+        _resize(e, o, s);
+      }
+      e['version'] = ((e['version'] as num?)?.toInt() ?? 1) + 1;
+      e['updated'] = DateTime.now().millisecondsSinceEpoch;
+    });
     _emit();
+  }
+
+  void _resize(Map<String, dynamic> e, Map<String, dynamic> o, (double, double) p) {
+    if (_isLinear(o)) {
+      // tažení konce čáry nebo šipky: druhý konec zůstává
+      final abs = elementPoints(o);
+      abs[_corner == 0 ? 0 : abs.length - 1] = p;
+      var a = double.infinity, b = double.infinity, c = -double.infinity, d = -double.infinity;
+      for (final q in abs) {
+        a = min(a, q.$1);
+        b = min(b, q.$2);
+        c = max(c, q.$1);
+        d = max(d, q.$2);
+      }
+      e['x'] = abs.first.$1;
+      e['y'] = abs.first.$2;
+      e['points'] = [
+        for (final q in abs) [q.$1 - abs.first.$1, q.$2 - abs.first.$2],
+      ];
+      e['width'] = c - a;
+      e['height'] = d - b;
+      return;
+    }
+    final (ox, oy, ow0, oh0) = elementRect(o);
+    final ow = max(ow0, 1.0), oh = max(oh0, 1.0);
+    // protější roh zůstává na místě
+    final left = _corner == 0 || _corner == 2, top = _corner == 0 || _corner == 1;
+    final ax = left ? ox + ow0 : ox;
+    final ay = top ? oy + oh0 : oy;
+    if (e['type'] == 'text') {
+      final sc = max((p.$1 - ax).abs() / ow, (p.$2 - ay).abs() / oh);
+      final fs = (((o['fontSize'] as num?)?.toDouble() ?? 20) * sc).clamp(8.0, 400.0);
+      e['fontSize'] = fs;
+      final m = measureText('${e['text']}', fs, fontBody, (e['lineHeight'] as num?)?.toDouble() ?? 1.25);
+      e['width'] = m.width;
+      e['height'] = m.height;
+      e['x'] = left ? ax - m.width : ax;
+      e['y'] = top ? ay - m.height : ay;
+      return;
+    }
+    final nx1 = min(p.$1, ax), nx2 = max(p.$1, ax), ny1 = min(p.$2, ay), ny2 = max(p.$2, ay);
+    final nw = max(nx2 - nx1, 6.0), nh = max(ny2 - ny1, 6.0);
+    final pts = o['points'];
+    if (pts is List && pts.isNotEmpty) {
+      final ox0 = (o['x'] as num).toDouble(), oy0 = (o['y'] as num).toDouble();
+      final abs = [
+        for (final q in pts) ((ox0 + (q[0] as num).toDouble() - ox) / ow * nw + nx1, (oy0 + (q[1] as num).toDouble() - oy) / oh * nh + ny1),
+      ];
+      e['x'] = abs.first.$1;
+      e['y'] = abs.first.$2;
+      e['points'] = [
+        for (final q in abs) [q.$1 - abs.first.$1, q.$2 - abs.first.$2],
+      ];
+    } else {
+      e['x'] = nx1;
+      e['y'] = ny1;
+    }
+    e['width'] = nw;
+    e['height'] = nh;
+  }
+
+  // ------------------------------------------------------------ živá úprava textu
+
+  void _beginEdit(Map<String, dynamic> e, {required bool isNew}) {
+    if (!isNew) _snapshot();
+    _editId = e['id'] as String;
+    _editNew = isNew;
+    _selId = e['id'] as String;
+    _editCtl.text = '${e['text'] ?? ''}';
+    _editCtl.selection = TextSelection.collapsed(offset: _editCtl.text.length);
+    setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) => _editFocus.requestFocus());
+  }
+
+  void _editChanged(String v) {
+    final e = page.elements.where((x) => x['id'] == _editId).firstOrNull;
+    if (e == null) return;
+    final fs = (e['fontSize'] as num?)?.toDouble() ?? 20;
+    final m = measureText(v, fs, fontBody, (e['lineHeight'] as num?)?.toDouble() ?? 1.25);
+    setState(() {
+      e['text'] = v;
+      e['originalText'] = v;
+      e['width'] = m.width;
+      e['height'] = m.height;
+      e['version'] = ((e['version'] as num?)?.toInt() ?? 1) + 1;
+      e['updated'] = DateTime.now().millisecondsSinceEpoch;
+    });
+    _emit();
+  }
+
+  void _finishEdit() {
+    final id = _editId;
+    if (id == null) return;
+    final e = page.elements.where((x) => x['id'] == id).firstOrNull;
+    _editId = null;
+    if (e != null && '${e['text']}'.trim().isEmpty) {
+      page.elements.remove(e); // prázdný text se zahodí
+      _selId = null;
+      if (_editNew && _undo.isNotEmpty) _undo.removeLast();
+      _emit();
+    } else if (e != null) {
+      e['text'] = '${e['text']}'.trimRight();
+      e['originalText'] = e['text'];
+      final m = measureText('${e['text']}', (e['fontSize'] as num?)?.toDouble() ?? 20, fontBody, (e['lineHeight'] as num?)?.toDouble() ?? 1.25);
+      e['width'] = m.width;
+      e['height'] = m.height;
+      _emit();
+    }
+    if (mounted) setState(() {});
+  }
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent ev) {
+    if (ev is! KeyDownEvent || _editId != null || widget.readOnly) return KeyEventResult.ignored;
+    final k = ev.logicalKey;
+    final sel = _sel;
+    if ((k == LogicalKeyboardKey.delete || k == LogicalKeyboardKey.backspace) && sel != null) {
+      _snapshot();
+      setState(() {
+        page.elements.remove(sel);
+        _selId = null;
+      });
+      _emit();
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.escape) {
+      setState(() => _selId = null);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   void _onWheel(PointerSignalEvent e) {
@@ -312,9 +611,15 @@ class BoardEditorState extends State<BoardEditor> {
     final bg = parseHex(page.background, fallback: Colors.white);
     final canvas = LayoutBuilder(
       builder: (context, box) {
+        final editing = _editId == null ? null : page.elements.where((x) => x['id'] == _editId).firstOrNull;
+        final sel = widget.readOnly || _editId != null ? null : _sel;
         return ClipRRect(
           borderRadius: BorderRadius.circular(14),
-          child: Listener(
+          child: Focus(
+            focusNode: _canvasFocus,
+            onKeyEvent: _onKey,
+            child: Stack(children: [
+          Listener(
             onPointerSignal: _onWheel,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
@@ -324,7 +629,9 @@ class BoardEditorState extends State<BoardEditor> {
               onTapUp: _onTapUp,
               onDoubleTap: tool == BTool.hand || widget.readOnly ? () => fitAll(box.biggest) : null,
               child: MouseRegion(
-                cursor: widget.readOnly || tool == BTool.hand ? SystemMouseCursors.grab : (tool == BTool.text ? SystemMouseCursors.text : SystemMouseCursors.precise),
+                onHover: tool == BTool.eraser ? (ev) => setState(() => _eraserAt = _scene(ev.localPosition)) : null,
+                onExit: (_) => tool == BTool.eraser && _eraserAt != null ? setState(() => _eraserAt = null) : null,
+                cursor: widget.readOnly || tool == BTool.hand ? SystemMouseCursors.grab : (tool == BTool.text ? SystemMouseCursors.text : (tool == BTool.select ? SystemMouseCursors.basic : (tool == BTool.eraser ? SystemMouseCursors.none : SystemMouseCursors.precise))),
                 child: ColorFiltered(
                   colorFilter: cm.dark ? _darkFilter : const ColorFilter.mode(Colors.transparent, BlendMode.dst),
                   child: CustomPaint(
@@ -339,11 +646,19 @@ class BoardEditorState extends State<BoardEditor> {
                       zoom: zoom,
                       background: bg,
                       font: fontBody,
+                      hideId: _editId,
+                      selected: sel == null ? null : elementRect(sel),
+                      selectedEnds: sel != null && _isLinear(sel) ? [elementPoints(sel).first, elementPoints(sel).last] : null,
+                      eraser: tool == BTool.eraser ? _eraserAt : null,
+                      eraserRadius: _eraserR,
                     ),
                   ),
                 ),
               ),
             ),
+          ),
+          if (editing != null) _editor(context, editing, cm.dark),
+          ]),
           ),
         );
       },
@@ -414,6 +729,39 @@ class BoardEditorState extends State<BoardEditor> {
     );
   }
 
+  /// Pole pro psaní přímo na tabuli: stejné písmo a velikost jako vykreslený text, takže se při psaní nic neposouvá.
+  Widget _editor(BuildContext context, Map<String, dynamic> e, bool dark) {
+    final fs = (e['fontSize'] as num?)?.toDouble() ?? 20;
+    final x = (e['x'] as num).toDouble() * zoom + pan.dx, y = (e['y'] as num).toDouble() * zoom + pan.dy;
+    var c = parseHex(e['strokeColor'] as String?);
+    if (dark && '${e['strokeColor']}'.toLowerCase() == '#1e1e1e') c = const Color(0xFFE8E8E8);
+    final w = ((e['width'] as num?)?.toDouble() ?? 0) * zoom + 40;
+    return Positioned(
+      left: x,
+      top: y,
+      width: max(w, 60),
+      child: Focus(
+        onKeyEvent: (_, ev) {
+          if (ev is KeyDownEvent && ev.logicalKey == LogicalKeyboardKey.escape) {
+            _finishEdit();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: TextField(
+          controller: _editCtl,
+          focusNode: _editFocus,
+          onChanged: _editChanged,
+          onTapOutside: (_) => _finishEdit(),
+          maxLines: null,
+          cursorColor: c,
+          style: TextStyle(color: c, fontSize: fs * zoom, height: (e['lineHeight'] as num?)?.toDouble() ?? 1.25, fontFamily: fontBody),
+          decoration: const InputDecoration(border: InputBorder.none, isCollapsed: true, contentPadding: EdgeInsets.zero),
+        ),
+      ),
+    );
+  }
+
   Widget _toolbar(BuildContext context) {
     final cm = context.cm;
     Widget toolBtn(BTool t, IconData icon, String tip) => _TBtn(icon: icon, tip: tip, active: tool == t, onTap: () => setState(() => tool = t));
@@ -430,15 +778,16 @@ class BoardEditorState extends State<BoardEditor> {
         spacing: 2,
         runSpacing: 4,
         children: [
+          toolBtn(BTool.select, Icons.near_me_outlined, 'Výběr: přesuň čáru, tvar nebo text, táhni za rohy (u čáry za konce) a změň velikost. Delete = smazat'),
           toolBtn(BTool.hand, Icons.pan_tool_outlined, 'Posun (dvojklik = celá kresba)'),
           toolBtn(BTool.pen, Icons.edit_outlined, 'Pero'),
-          toolBtn(BTool.eraser, Icons.cleaning_services_outlined, 'Guma'),
+          toolBtn(BTool.eraser, Icons.cleaning_services_outlined, 'Guma (maže oblast; velikost podle tloušťky čáry)'),
           toolBtn(BTool.rectangle, Icons.crop_square, 'Obdélník'),
           toolBtn(BTool.ellipse, Icons.circle_outlined, 'Elipsa'),
           toolBtn(BTool.diamond, Icons.change_history, 'Kosočtverec'),
           toolBtn(BTool.arrow, Icons.north_east, 'Šipka'),
           toolBtn(BTool.line, Icons.horizontal_rule, 'Čára'),
-          toolBtn(BTool.text, Icons.text_fields, 'Text (klikni do tabule)'),
+          toolBtn(BTool.text, Icons.text_fields, 'Text (klikni do tabule a piš)'),
           sep(),
           for (final c in boardColors)
             Tooltip(
@@ -571,7 +920,18 @@ class BoardPainter extends CustomPainter {
     required this.zoom,
     required this.background,
     required this.font,
+    this.hideId,
+    this.selected,
+    this.selectedEnds,
+    this.eraser,
+    this.eraserRadius = 10,
   });
+
+  final String? hideId;
+  final (double, double, double, double)? selected;
+  final List<(double, double)>? selectedEnds;
+  final (double, double)? eraser;
+  final double eraserRadius;
 
   final List<Map<String, dynamic>> elements;
   final List<(double, double)>? stroke;
@@ -590,11 +950,60 @@ class BoardPainter extends CustomPainter {
     canvas.translate(pan.dx, pan.dy);
     canvas.scale(zoom);
     for (final e in elements) {
+      if (e['id'] == hideId) continue;
       _element(canvas, e);
     }
     if (preview != null) _element(canvas, preview!);
     if (stroke != null && stroke!.isNotEmpty) _freehand(canvas, stroke!, parseHex(strokeColor), strokeWidth, 100);
+    if (eraser != null) {
+      final c = Offset(eraser!.$1, eraser!.$2);
+      canvas.drawCircle(c, eraserRadius, Paint()..color = const Color(0x22000000));
+      canvas.drawCircle(
+        c,
+        eraserRadius,
+        Paint()
+          ..color = const Color(0x88000000)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1 / zoom,
+      );
+    }
     canvas.restore();
+    if (selectedEnds != null) {
+      const blue = Color(0xFF4C8DFF);
+      for (final q in selectedEnds!) {
+        final c = Offset(q.$1 * zoom + pan.dx, q.$2 * zoom + pan.dy);
+        canvas.drawCircle(c, 7, Paint()..color = Colors.white);
+        canvas.drawCircle(
+          c,
+          7,
+          Paint()
+            ..color = blue
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5,
+        );
+      }
+    } else if (selected != null) {
+      final (x, y, w, h) = selected!;
+      final r = Rect.fromLTWH(x * zoom + pan.dx, y * zoom + pan.dy, w * zoom, h * zoom).inflate(5);
+      const blue = Color(0xFF4C8DFF);
+      canvas.drawRect(
+        r,
+        Paint()
+          ..color = blue
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5,
+      );
+      for (final c in [r.topLeft, r.topRight, r.bottomLeft, r.bottomRight]) {
+        canvas.drawRect(Rect.fromCenter(center: c, width: 11, height: 11), Paint()..color = Colors.white);
+        canvas.drawRect(
+          Rect.fromCenter(center: c, width: 11, height: 11),
+          Paint()
+            ..color = blue
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5,
+        );
+      }
+    }
   }
 
   static Paint _stroke(Color c, double w, int opacity) => Paint()
@@ -755,4 +1164,16 @@ class Debouncer {
   }
 
   void cancel() => _t?.cancel();
+}
+
+/// Rozměr textu (při psaní a změně velikosti se podle něj mění rámeček).
+Size measureText(String text, double fontSize, String font, double lineHeight) {
+  final tp = TextPainter(
+    text: TextSpan(
+      text: text.isEmpty ? ' ' : text,
+      style: TextStyle(fontSize: fontSize, height: lineHeight, fontFamily: font),
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout(maxWidth: 4000);
+  return Size(max(tp.width, fontSize * 0.5), tp.height);
 }
