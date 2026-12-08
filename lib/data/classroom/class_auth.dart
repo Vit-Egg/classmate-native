@@ -68,9 +68,9 @@ class ClassClient {
     return moved(u.origin);
   }
 
-  /// Classmate třídy, který se přestěhoval: na classmate.cz je od 29. 11. 2026 veřejná stránka projektu, třída je na app.classmate.cz.
+  /// Staré adresy stejného serveru třídy a adresa veřejného webu vedou na app.classmate.buzz.
   static String moved(String origin) => switch (origin) {
-        'https://classmate.cz' || 'https://www.classmate.cz' => 'https://app.classmate.cz',
+        'https://classmate.cz' || 'https://www.classmate.cz' || 'https://app.classmate.cz' || 'https://classmate.buzz' || 'https://www.classmate.buzz' => 'https://app.classmate.buzz',
         _ => origin,
       };
 

@@ -21,7 +21,7 @@ Služby mohou rozhraní kdykoli změnit nebo omezit.
 
 ## Ochrana osobních údajů
 
-Plné znění: [classmate.cz/ochrana-osobnich-udaju](https://classmate.cz/ochrana-osobnich-udaju). Ve zkratce:
+Plné znění: [classmate.cz/ochrana-osobnich-udaju](https://classmate.buzz/ochrana-osobnich-udaju). Ve zkratce:
 
 - **Data z Bakalářů a Strava.cz zůstávají v zařízení.** Aplikace se k nim přihlašuje přímo, heslo se neukládá, uloží se jen
   přihlašovací token v zabezpečeném úložišti systému (Windows: DPAPI, Android: Keystore).
@@ -35,9 +35,9 @@ Plné znění: [classmate.cz/ochrana-osobnich-udaju](https://classmate.cz/ochran
 
 ## Podmínky používání
 
-Plné znění: [classmate.cz/podminky](https://classmate.cz/podminky). Za své přihlašovací údaje a za obsah, který vytvoříš nebo sdílíš,
+Plné znění: [classmate.cz/podminky](https://classmate.buzz/podminky). Za své přihlašovací údaje a za obsah, který vytvoříš nebo sdílíš,
 odpovídáš sám. Nepoužívej cizí účet a nesdílej nic nezákonného ani cizí osobní údaje bez souhlasu.
 
 ## Kontakt
 
-[info@classmate.cz](mailto:info@classmate.cz) · chyby a dotazy přes Issues v repozitáři.
+[info@classmate.buzz](mailto:info@classmate.buzz) · chyby a dotazy přes Issues v repozitáři.

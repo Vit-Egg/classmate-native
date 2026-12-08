@@ -12,9 +12,11 @@ void main() {
     expect(() => ClassClient.normalizeUrl('http://trida.skola.cz'), throwsA(anything));
   });
 
-  test('stará adresa třídy classmate.cz vede na app.classmate.cz', () {
-    expect(ClassClient.normalizeUrl('classmate.cz'), 'https://app.classmate.cz');
-    expect(ClassClient.normalizeUrl('https://www.classmate.cz/dnes'), 'https://app.classmate.cz');
+  test('adresy projektu vedou na server třídy app.classmate.buzz', () {
+    expect(ClassClient.normalizeUrl('classmate.cz'), 'https://app.classmate.buzz');
+    expect(ClassClient.normalizeUrl('https://www.classmate.cz/dnes'), 'https://app.classmate.buzz');
+    expect(ClassClient.normalizeUrl('app.classmate.cz'), 'https://app.classmate.buzz');
+    expect(ClassClient.normalizeUrl('classmate.buzz'), 'https://app.classmate.buzz');
     expect(ClassClient.normalizeUrl('https://trida.skola.cz/'), 'https://trida.skola.cz');
   });
 }

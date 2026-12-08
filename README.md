@@ -2,7 +2,7 @@
 
 Nativní **Classmate pro Windows (.exe) a Android (.apk)** ve Flutteru. Vypadá jako původní Classmate, napojuje se přímo na Bakaláře a Strava.cz a volitelně na [Classmate třídy](https://github.com/Vit-Egg/classmate).
 
-**Stažení:** [classmate.cz](https://classmate.cz) · **Licence:** open source, [MIT](LICENSE) · Přehled všech verzí: [Vit-Egg/classmate.cz](https://github.com/Vit-Egg/classmate.cz)
+**Stažení:** [classmate.buzz](https://classmate.buzz) · **Licence:** open source, [MIT](LICENSE) · Přehled všech verzí: [Vit-Egg/classmate.cz](https://github.com/Vit-Egg/classmate.cz)
 
 ## Instalace
 
@@ -63,7 +63,7 @@ Vydání sestavují skripty `tool/package_windows.ps1` a `tool/package_android.p
 ## Upozornění, podmínky a soukromí
 
 Classmate je open source pod licencí MIT, bez jakýchkoli záruk: **používáš ho na vlastní nebezpečí**. Je to neoficiální projekt,
-není od školy, Bakalářů ani Strava.cz. Podmínky používání a ochranu osobních údajů najdeš v [PODMINKY.md](PODMINKY.md) a na [classmate.cz/podminky](https://classmate.cz/podminky).
+není od školy, Bakalářů ani Strava.cz. Podmínky používání a ochranu osobních údajů najdeš v [PODMINKY.md](PODMINKY.md) a na [classmate.cz/podminky](https://classmate.buzz/podminky).
 
 ## Licence
 

@@ -24,7 +24,7 @@ class ClassCard extends ConsumerStatefulWidget {
 }
 
 class _ClassCardState extends ConsumerState<ClassCard> {
-  final url = TextEditingController(text: 'https://classmate.cz');
+  final url = TextEditingController(text: 'https://app.classmate.buzz');
   bool busy = false;
   String? error;
 
